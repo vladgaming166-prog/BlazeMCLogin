@@ -40,6 +40,7 @@ error.no-permission: "&cNu ai permisiunea pentru aceasta actiune."
 error.player-not-found: "&cJucatorul sau contul nu a fost gasit."
 error.database: "&cBaza de date nu este disponibila. Contacteaza staff-ul."
 error.invalid-ip: "&cAdresa IP nu este valida."
+error.identity-conflict: "&cAcest nume este deja stocat sub un alt UUID. Datele originale nu au fost suprascrise. Contacteaza staff-ul."
 error.console-ok: "&7Comanda executata."
 
 admin.usage: "&7/bmlogin reload|status|info|accounts|unregister|resetpassword|lock|unlock|session|invalidate-session|backup|migrate|language|setauthlobby|setauthworld|setauthworldspawn|setdefaultlobbyworld"

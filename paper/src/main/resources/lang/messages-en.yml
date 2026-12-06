@@ -40,6 +40,7 @@ error.no-permission: "&cYou do not have permission to do that."
 error.player-not-found: "&cThat player or account was not found."
 error.database: "&cThe database is unavailable. Contact staff."
 error.invalid-ip: "&cThat IP address is not valid."
+error.identity-conflict: "&cThis username is already stored under a different UUID. Your original player data was not overwritten. Contact staff."
 error.console-ok: "&7Command executed."
 
 admin.usage: "&7/bmlogin reload|status|info|accounts|unregister|resetpassword|lock|unlock|session|invalidate-session|backup|migrate|language|setauthlobby|setauthworld|setauthworldspawn|setdefaultlobbyworld"

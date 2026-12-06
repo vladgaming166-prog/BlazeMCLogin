@@ -37,6 +37,8 @@ tasks.shadowJar {
         exclude(dependency("org.xerial:sqlite-jdbc:.*"))
         exclude(dependency("com.mysql:mysql-connector-j:.*"))
         exclude(dependency("com.password4j:password4j:.*"))
+        exclude(dependency("org.slf4j:slf4j-api:.*"))
+        exclude(dependency("org.slf4j:slf4j-simple:.*"))
     }
     exclude("META-INF/maven/**")
     exclude("META-INF/INDEX.LIST")

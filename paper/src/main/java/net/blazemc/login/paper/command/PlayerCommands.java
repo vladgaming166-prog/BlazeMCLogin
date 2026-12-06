@@ -129,6 +129,7 @@ public final class PlayerCommands implements CommandExecutor, TabCompleter {
             case USERNAME_TAKEN -> "register.already";
             case NOT_AUTHENTICATED -> "logout.not-logged-in";
             case DATABASE_ERROR -> "error.database";
+            case IDENTITY_CONFLICT -> "error.identity-conflict";
         };
     }
 
