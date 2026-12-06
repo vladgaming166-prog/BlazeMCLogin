@@ -70,6 +70,13 @@ public final class MessageCatalog {
         return ColorParser.parse(formatted);
     }
 
+    /**
+     * Colored text without the chat prefix — titles, subtitles and action bars.
+     */
+    public Component colored(String key, Map<String, String> placeholders) {
+        return ColorParser.parse(raw(key, placeholders));
+    }
+
     public boolean contains(String key) {
         return messages.containsKey(key);
     }

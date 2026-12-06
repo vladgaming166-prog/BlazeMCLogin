@@ -13,6 +13,7 @@ public final class PluginSettings {
     private volatile DatabaseSettings database;
     private volatile LoginSpawnSettings loginSpawn;
     private volatile AuthLobbySettings authLobby;
+    private volatile PromptSettings prompts;
 
     public PluginSettings(
             GeneralSettings general,
@@ -25,7 +26,7 @@ public final class PluginSettings {
             LoginSpawnSettings loginSpawn
     ) {
         this(general, security, premium, sessions, accountLimits, restrictions, database, loginSpawn,
-                AuthLobbySettings.defaults());
+                AuthLobbySettings.defaults(), PromptSettings.defaults());
     }
 
     public PluginSettings(
@@ -39,6 +40,22 @@ public final class PluginSettings {
             LoginSpawnSettings loginSpawn,
             AuthLobbySettings authLobby
     ) {
+        this(general, security, premium, sessions, accountLimits, restrictions, database, loginSpawn, authLobby,
+                PromptSettings.defaults());
+    }
+
+    public PluginSettings(
+            GeneralSettings general,
+            SecuritySettings security,
+            PremiumSettings premium,
+            SessionSettings sessions,
+            AccountLimitSettings accountLimits,
+            RestrictionSettings restrictions,
+            DatabaseSettings database,
+            LoginSpawnSettings loginSpawn,
+            AuthLobbySettings authLobby,
+            PromptSettings prompts
+    ) {
         this.general = general;
         this.security = security;
         this.premium = premium;
@@ -48,6 +65,7 @@ public final class PluginSettings {
         this.database = database;
         this.loginSpawn = loginSpawn;
         this.authLobby = authLobby == null ? AuthLobbySettings.defaults() : authLobby;
+        this.prompts = prompts == null ? PromptSettings.defaults() : prompts;
     }
 
     public static PluginSettings defaults() {
@@ -60,7 +78,8 @@ public final class PluginSettings {
                 RestrictionSettings.defaults(),
                 DatabaseSettings.defaults(),
                 LoginSpawnSettings.defaults(),
-                AuthLobbySettings.defaults()
+                AuthLobbySettings.defaults(),
+                PromptSettings.defaults()
         );
     }
 
@@ -104,6 +123,14 @@ public final class PluginSettings {
         this.authLobby = authLobby == null ? AuthLobbySettings.defaults() : authLobby;
     }
 
+    public PromptSettings prompts() {
+        return prompts;
+    }
+
+    public void setPrompts(PromptSettings prompts) {
+        this.prompts = prompts == null ? PromptSettings.defaults() : prompts;
+    }
+
     public LanguageCode language() {
         return general.language();
     }
@@ -118,5 +145,6 @@ public final class PluginSettings {
         this.database = other.database;
         this.loginSpawn = other.loginSpawn;
         this.authLobby = other.authLobby;
+        this.prompts = other.prompts == null ? PromptSettings.defaults() : other.prompts;
     }
 }

@@ -23,4 +23,16 @@ class PendingPlayerLobbyTest {
         pending.clearAuth();
         assertThat(pending.markPostAuthTeleported()).isTrue();
     }
+
+    @Test
+    void accountKnownIsIndependentOfAuthentication() {
+        PendingPlayer pending = new PendingPlayer(UUID.randomUUID(), "Alex", "hash", "10.0.0.2", 1L);
+        assertThat(pending.accountKnown()).isFalse();
+        pending.markAccount(false);
+        assertThat(pending.accountKnown()).isTrue();
+        assertThat(pending.registeredAccount()).isFalse();
+        pending.markAccount(true);
+        assertThat(pending.registeredAccount()).isTrue();
+        assertThat(pending.authenticated()).isFalse();
+    }
 }

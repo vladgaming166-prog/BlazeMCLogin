@@ -48,11 +48,12 @@ public final class AuthLobbyYaml {
                 # =============================================================================
                 # BlazeMCLogin — Auth Lobby
                 # Written by /bml setauthlobby, setauthworld, setauthworldspawn,
-                # and setdefaultlobbyworld. Do not store secrets here.
+                # setdefaultlobbyworld and setdefaultlobbyspawn. Do not store secrets here.
                 # =============================================================================
                 auth-lobby:
                   enabled: %s
                   world: %s
+                  world-uid: %s
                   x: %s
                   y: %s
                   z: %s
@@ -64,6 +65,7 @@ public final class AuthLobbyYaml {
                   spawn:
                     enabled: %s
                     world: %s
+                    world-uid: %s
                     x: %s
                     y: %s
                     z: %s
@@ -74,6 +76,7 @@ public final class AuthLobbyYaml {
                   spawn:
                     enabled: %s
                     world: %s
+                    world-uid: %s
                     x: %s
                     y: %s
                     z: %s
@@ -82,6 +85,7 @@ public final class AuthLobbyYaml {
                 """.formatted(
                 bool(value.authLobby().set()),
                 quote(value.authLobby().world()),
+                quote(value.authLobby().worldUid()),
                 num(value.authLobby().x()),
                 num(value.authLobby().y()),
                 num(value.authLobby().z()),
@@ -90,6 +94,7 @@ public final class AuthLobbyYaml {
                 quote(value.authWorld()),
                 bool(value.authWorldSpawn().set()),
                 quote(value.authWorldSpawn().world()),
+                quote(value.authWorldSpawn().worldUid()),
                 num(value.authWorldSpawn().x()),
                 num(value.authWorldSpawn().y()),
                 num(value.authWorldSpawn().z()),
@@ -98,6 +103,7 @@ public final class AuthLobbyYaml {
                 quote(value.defaultLobbyWorld()),
                 bool(value.defaultLobbySpawn().set()),
                 quote(value.defaultLobbySpawn().world()),
+                quote(value.defaultLobbySpawn().worldUid()),
                 num(value.defaultLobbySpawn().x()),
                 num(value.defaultLobbySpawn().y()),
                 num(value.defaultLobbySpawn().z()),
@@ -109,12 +115,14 @@ public final class AuthLobbyYaml {
     private static PositionSettings position(Map<String, Object> yaml, String prefix) {
         boolean enabled = YamlSupport.bool(yaml, prefix + ".enabled", false);
         String world = blankToEmpty(YamlSupport.string(yaml, prefix + ".world", ""));
-        if (!enabled && world.isEmpty()) {
+        String worldUid = blankToEmpty(YamlSupport.string(yaml, prefix + ".world-uid", ""));
+        if (!enabled && world.isEmpty() && worldUid.isEmpty()) {
             return PositionSettings.unset();
         }
         return new PositionSettings(
-                enabled || !world.isEmpty(),
+                enabled || !world.isEmpty() || !worldUid.isEmpty(),
                 world,
+                worldUid,
                 YamlSupport.decimal(yaml, prefix + ".x", 0.5),
                 YamlSupport.decimal(yaml, prefix + ".y", 80),
                 YamlSupport.decimal(yaml, prefix + ".z", 0.5),

@@ -1,6 +1,8 @@
 package net.blazemc.login.paper.listener;
 
 import io.papermc.paper.event.player.AsyncChatEvent;
+import java.util.Locale;
+import java.util.Set;
 import net.blazemc.login.auth.PendingPlayer;
 import net.blazemc.login.config.RestrictionSettings;
 import net.blazemc.login.paper.BlazeMCLoginPlugin;
@@ -19,18 +21,30 @@ import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
+import org.bukkit.event.player.PlayerBedEnterEvent;
+import org.bukkit.event.player.PlayerBucketEmptyEvent;
+import org.bukkit.event.player.PlayerBucketFillEvent;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
+import org.bukkit.event.player.PlayerCommandSendEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerFishEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerPortalEvent;
-import org.bukkit.event.player.PlayerSwapHandItemsEvent;
-import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.event.vehicle.VehicleEnterEvent;
 
 public final class RestrictionListener implements Listener {
+
+    private static final Set<String> AUTH_COMMANDS = Set.of(
+            "login", "register", "l", "reg", "log", "logout", "changepassword", "changepass", "cp"
+    );
 
     private final BlazeMCLoginPlugin plugin;
 
@@ -59,15 +73,17 @@ public final class RestrictionListener implements Listener {
         if (from.getBlockX() == to.getBlockX() && from.getBlockY() == to.getBlockY() && from.getBlockZ() == to.getBlockZ()) {
             return;
         }
+        float yaw = to.getYaw();
+        float pitch = to.getPitch();
         PendingPlayer pending = plugin.auth().pending(event.getPlayer().getUniqueId());
         if (pending != null && pending.frozenWorld() != null) {
             var world = plugin.getServer().getWorld(pending.frozenWorld());
             if (world != null) {
-                event.setTo(new Location(world, pending.frozenX(), pending.frozenY(), pending.frozenZ(), pending.frozenYaw(), pending.frozenPitch()));
+                event.setTo(new Location(world, pending.frozenX(), pending.frozenY(), pending.frozenZ(), yaw, pitch));
                 return;
             }
         }
-        event.setTo(from);
+        event.setTo(new Location(from.getWorld(), from.getX(), from.getY(), from.getZ(), yaw, pitch));
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
@@ -86,6 +102,31 @@ public final class RestrictionListener implements Listener {
         if (!plugin.settings().restrictions().allowedCommandRoots().contains(root)) {
             event.setCancelled(true);
         }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onCommandSend(PlayerCommandSendEvent event) {
+        event.getCommands().add("login");
+        event.getCommands().add("register");
+        event.getCommands().add("l");
+        event.getCommands().add("log");
+        event.getCommands().add("reg");
+        if (!blocked(event.getPlayer()) || !plugin.settings().restrictions().disableCommands()) {
+            return;
+        }
+        Set<String> allowed = plugin.settings().restrictions().allowedCommandRoots();
+        event.getCommands().removeIf(command -> {
+            String root = RestrictionSettings.normalizeCommand(command);
+            if (allowed.contains(root) || AUTH_COMMANDS.contains(root.toLowerCase(Locale.ROOT))) {
+                return false;
+            }
+            return true;
+        });
+        event.getCommands().add("login");
+        event.getCommands().add("register");
+        event.getCommands().add("l");
+        event.getCommands().add("log");
+        event.getCommands().add("reg");
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
@@ -152,6 +193,55 @@ public final class RestrictionListener implements Listener {
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onBucketEmpty(PlayerBucketEmptyEvent event) {
+        if (blocked(event.getPlayer()) && plugin.settings().restrictions().disableInteractions()) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onBucketFill(PlayerBucketFillEvent event) {
+        if (blocked(event.getPlayer()) && plugin.settings().restrictions().disableInteractions()) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onConsume(PlayerItemConsumeEvent event) {
+        if (blocked(event.getPlayer()) && plugin.settings().restrictions().disableInteractions()) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onFish(PlayerFishEvent event) {
+        if (blocked(event.getPlayer()) && plugin.settings().restrictions().disableInteractions()) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onArmorStand(PlayerArmorStandManipulateEvent event) {
+        if (blocked(event.getPlayer()) && plugin.settings().restrictions().disableInteractions()) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onBed(PlayerBedEnterEvent event) {
+        if (blocked(event.getPlayer())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onVehicle(VehicleEnterEvent event) {
+        if (event.getEntered() instanceof Player player && blocked(player)) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onDamage(EntityDamageEvent event) {
         if (event.getEntity() instanceof Player player && blocked(player) && plugin.settings().restrictions().disableDamage()) {
             event.setCancelled(true);
@@ -195,12 +285,11 @@ public final class RestrictionListener implements Listener {
         if (pending != null && pending.consumePluginTeleportPermit()) {
             return;
         }
-        if (event.getCause() == PlayerTeleportEvent.TeleportCause.PLUGIN
-                || event.getCause() == PlayerTeleportEvent.TeleportCause.UNKNOWN) {
-            Location to = event.getTo();
-            if (to != null && to.getWorld() != null && plugin.authLobby().isAuthWorld(to.getWorld().getName())) {
-                return;
-            }
+        Location to = event.getTo();
+        if ((event.getCause() == PlayerTeleportEvent.TeleportCause.PLUGIN
+                || event.getCause() == PlayerTeleportEvent.TeleportCause.UNKNOWN)
+                && to != null && to.getWorld() != null && plugin.authLobby().isAuthWorld(to.getWorld())) {
+            return;
         }
         event.setCancelled(true);
     }
@@ -211,8 +300,7 @@ public final class RestrictionListener implements Listener {
         if (!blocked(player)) {
             return;
         }
-        String world = player.getWorld() == null ? "" : player.getWorld().getName();
-        if (plugin.authLobby().isAuthWorld(world)) {
+        if (plugin.authLobby().isAuthWorld(player.getWorld())) {
             return;
         }
         PendingPlayer pending = plugin.auth().pending(player.getUniqueId());
@@ -224,6 +312,17 @@ public final class RestrictionListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onRespawn(PlayerRespawnEvent event) {
         if (!blocked(event.getPlayer())) {
+            return;
+        }
+        Location auth = plugin.authLobby().resolveAuthLobbyLocation();
+        if (auth != null) {
+            event.setRespawnLocation(auth);
+            PendingPlayer pending = plugin.auth().pending(event.getPlayer().getUniqueId());
+            if (pending != null) {
+                pending.freezeAt(auth.getWorld().getName(), auth.getX(), auth.getY(), auth.getZ(),
+                        auth.getYaw(), auth.getPitch());
+                pending.markSentToAuthLobby();
+            }
             return;
         }
         PendingPlayer pending = plugin.auth().pending(event.getPlayer().getUniqueId());

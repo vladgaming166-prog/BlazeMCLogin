@@ -30,6 +30,8 @@ public final class PendingPlayer {
     private volatile double joinZ;
     private volatile float joinYaw;
     private volatile float joinPitch;
+    private volatile boolean accountKnown;
+    private volatile boolean registeredAccount;
 
     public PendingPlayer(UUID uuid, String username, String ipHash, String normalizedIp, long joinedAt) {
         this.uuid = uuid;
@@ -195,6 +197,19 @@ public final class PendingPlayer {
 
     public boolean postAuthTeleported() {
         return postAuthTeleported;
+    }
+
+    public void markAccount(boolean registered) {
+        this.accountKnown = true;
+        this.registeredAccount = registered;
+    }
+
+    public boolean accountKnown() {
+        return accountKnown;
+    }
+
+    public boolean registeredAccount() {
+        return registeredAccount;
     }
 
     public boolean timedOut(long now, int timeoutSeconds) {

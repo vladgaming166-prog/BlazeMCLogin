@@ -84,6 +84,29 @@ class ConfigLoaderTest {
         assertThat(settings.authLobby().authWorld()).isEqualTo("auth");
         assertThat(settings.authLobby().defaultLobbyWorld()).isEqualTo("hub");
         assertThat(settings.authLobby().defaultLobbySpawn().x()).isEqualTo(100);
+        assertThat(settings.prompts().chatEnabled()).isTrue();
+        assertThat(settings.prompts().chatIntervalSeconds()).isEqualTo(5);
+        assertThat(settings.prompts().titleEnabled()).isTrue();
+
+        Files.writeString(temp.resolve("config.yml"), """
+                language: en
+                debug: true
+                auth:
+                  reminders:
+                    chat-enabled: true
+                    interval-seconds: 8
+                    action-bar-enabled: false
+                  title:
+                    enabled: true
+                    fade-in-ticks: 5
+                    stay-ticks: 40
+                    fade-out-ticks: 5
+                    refresh-seconds: 6
+                """, StandardCharsets.UTF_8);
+        PluginSettings withPrompts = new ConfigLoader().load(temp);
+        assertThat(withPrompts.prompts().chatIntervalSeconds()).isEqualTo(8);
+        assertThat(withPrompts.prompts().actionBarEnabled()).isFalse();
+        assertThat(withPrompts.prompts().titleStayTicks()).isEqualTo(40);
 
         Files.writeString(temp.resolve("config.yml"), "language: ro-ascii\n", StandardCharsets.UTF_8);
         PluginSettings reloaded = new ConfigLoader().load(temp);

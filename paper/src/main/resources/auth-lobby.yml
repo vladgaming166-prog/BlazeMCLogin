@@ -1,11 +1,14 @@
 # =============================================================================
 # BlazeMCLogin — Auth Lobby
 # Written by /bml setauthlobby, setauthworld, setauthworldspawn,
-# and setdefaultlobbyworld. Empty world names mean the feature is unused.
+# setdefaultlobbyworld and setdefaultlobbyspawn.
+# Empty world names mean the feature is unused.
+# Unauthenticated players are NEVER sent to default-lobby.
 # =============================================================================
 auth-lobby:
   enabled: false
   world: ''
+  world-uid: ''
   x: 0.5
   y: 80.0
   z: 0.5
@@ -16,6 +19,7 @@ auth-world:
   spawn:
     enabled: false
     world: ''
+    world-uid: ''
     x: 0.5
     y: 80.0
     z: 0.5
@@ -26,6 +30,7 @@ default-lobby:
   spawn:
     enabled: false
     world: ''
+    world-uid: ''
     x: 0.5
     y: 64.0
     z: 0.5

@@ -46,4 +46,9 @@ public record AuthLobbySettings(
         String name = world == null ? "" : world.trim();
         return new AuthLobbySettings(authLobby, authWorld, authWorldSpawn, name, spawn);
     }
+
+    public AuthLobbySettings withDefaultLobbySpawn(PositionSettings spawn) {
+        String world = spawn != null && spawn.hasWorld() ? spawn.world() : defaultLobbyWorld;
+        return new AuthLobbySettings(authLobby, authWorld, authWorldSpawn, world, spawn == null ? PositionSettings.unset() : spawn);
+    }
 }
