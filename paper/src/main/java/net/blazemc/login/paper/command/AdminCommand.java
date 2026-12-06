@@ -33,7 +33,7 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
     private static final List<String> SUBS = List.of(
             "reload", "status", "info", "accounts", "unregister", "resetpassword",
             "lock", "unlock", "session", "invalidate-session", "backup", "migrate", "language",
-            "setauthlobby", "setauthworld", "setauthworldspawn", "setdefaultlobbyworld"
+            "setauthlobby", "setauthworld", "setauthworldspawn", "setdefaultlobbyworld", "setdefaultlobbyspawn"
     );
 
     private final BlazeMCLoginPlugin plugin;
@@ -75,6 +75,7 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
             case "setauthworld" -> setAuthWorld(sender, args);
             case "setauthworldspawn" -> setAuthWorldSpawn(sender);
             case "setdefaultlobbyworld" -> setDefaultLobbyWorld(sender, args);
+            case "setdefaultlobbyspawn" -> setDefaultLobbySpawn(sender);
             default -> sender.sendMessage(plugin.messages().component("admin.unknown", Map.of()));
         }
         return true;
@@ -94,7 +95,7 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
             case "session", "invalidate-session" -> sender.hasPermission(PluginConstants.PERM_SESSION);
             case "backup" -> sender.hasPermission(PluginConstants.PERM_BACKUP);
             case "migrate" -> sender.hasPermission(PluginConstants.PERM_MIGRATE);
-            case "setauthlobby", "setauthworld", "setauthworldspawn", "setdefaultlobbyworld"
+            case "setauthlobby", "setauthworld", "setauthworldspawn", "setdefaultlobbyworld", "setdefaultlobbyspawn"
                     -> sender.hasPermission(PluginConstants.PERM_LOBBY);
             default -> false;
         };
@@ -102,6 +103,7 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
 
     private void status(CommandSender sender) {
         long authed = plugin.getServer().getOnlinePlayers().stream().filter(p -> plugin.auth().isAuthenticated(p.getUniqueId())).count();
+        var lobby = plugin.settings().authLobby();
         sender.sendMessage(plugin.messages().component("admin.status", Map.of(
                 "version", PluginConstants.VERSION,
                 "authed", String.valueOf(authed),
@@ -111,6 +113,10 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
                 "language", plugin.settings().language().code(),
                 "bridge", plugin.premiumSecret().length == 0 ? "unconfigured" : "ready"
         )));
+        sender.sendMessage(plugin.messages().component("admin.status-lobby", Map.of(
+                "auth-world", lobby.hasAuthWorld() ? lobby.authWorld() : (lobby.authLobby().hasWorld() ? lobby.authLobby().world() : "unset"),
+                "default-lobby", lobby.hasDefaultLobbyWorld() ? lobby.defaultLobbyWorld() : "unset"
+        )));
     }
 
     private void info(CommandSender sender, String[] args) {
@@ -119,20 +125,46 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
             return;
         }
         Optional<AccountRecord> account = plugin.auth().find(args[1]);
-        if (account.isEmpty()) {
+        Player online = plugin.getServer().getPlayerExact(args[1]);
+        if (account.isEmpty() && online == null) {
             sender.sendMessage(plugin.messages().component("error.player-not-found", Map.of()));
             return;
         }
-        AccountRecord record = account.get();
-        sender.sendMessage(plugin.messages().component("admin.info", Map.of(
-                "name", record.username(),
-                "uuid", record.uuid().toString(),
-                "type", record.accountType().name(),
-                "status", record.status().name(),
-                "registered", Instant.ofEpochMilli(record.registeredAt()).toString(),
-                "last-login", Instant.ofEpochMilli(record.lastLoginAt()).toString(),
-                "password-version", String.valueOf(record.passwordVersion())
-        )));
+        if (account.isPresent()) {
+            AccountRecord record = account.get();
+            sender.sendMessage(plugin.messages().component("admin.info", Map.of(
+                    "name", record.username(),
+                    "uuid", record.uuid().toString(),
+                    "type", record.accountType().name(),
+                    "status", record.status().name(),
+                    "registered", Instant.ofEpochMilli(record.registeredAt()).toString(),
+                    "last-login", Instant.ofEpochMilli(record.lastLoginAt()).toString(),
+                    "password-version", String.valueOf(record.passwordVersion())
+            )));
+            if (online == null) {
+                online = plugin.getServer().getPlayer(record.uuid());
+            }
+        }
+        if (online != null) {
+            var pending = plugin.auth().pending(online.getUniqueId());
+            boolean authed = pending != null && pending.authenticated();
+            boolean registered = account.isPresent() || (pending != null && pending.registeredAccount());
+            sender.sendMessage(plugin.messages().component("admin.auth-status", Map.of(
+                    "online", "yes",
+                    "authed", authed ? "yes" : "no",
+                    "registered", registered ? "yes" : "no",
+                    "source", pending == null || pending.authSource() == null ? "none" : pending.authSource().name(),
+                    "world", online.getWorld() == null ? "unknown" : online.getWorld().getName()
+            )));
+        } else {
+            sender.sendMessage(plugin.messages().component("admin.auth-status", Map.of(
+                    "online", "no",
+                    "authed", "no",
+                    "registered", account.isPresent() ? "yes" : "no",
+                    "source", "offline",
+                    "world", "-"
+            )));
+        }
     }
 
     private void accounts(CommandSender sender, String[] args) {
@@ -320,11 +352,7 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
             sender.sendMessage(plugin.messages().component("admin.lobby-world-missing", Map.of("world", "unknown")));
             return;
         }
-        var updated = plugin.settings().authLobby().withAuthLobby(net.blazemc.login.config.PositionSettings.of(
-                location.getWorld().getName(),
-                location.getX(), location.getY(), location.getZ(),
-                location.getYaw(), location.getPitch()
-        ));
+        var updated = plugin.settings().authLobby().withAuthLobby(positionOf(location));
         if (!plugin.saveAuthLobby(updated)) {
             sender.sendMessage(plugin.messages().component("error.database", Map.of()));
             return;
@@ -374,11 +402,7 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
             )));
             return;
         }
-        var updated = current.withAuthWorld(authWorld).withAuthWorldSpawn(net.blazemc.login.config.PositionSettings.of(
-                location.getWorld().getName(),
-                location.getX(), location.getY(), location.getZ(),
-                location.getYaw(), location.getPitch()
-        ));
+        var updated = current.withAuthWorld(authWorld).withAuthWorldSpawn(positionOf(location));
         if (!plugin.saveAuthLobby(updated)) {
             sender.sendMessage(plugin.messages().component("error.database", Map.of()));
             return;
@@ -408,12 +432,7 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
         } else {
             spawn = world.getSpawnLocation();
         }
-        var updated = plugin.settings().authLobby().withDefaultLobby(world.getName(),
-                net.blazemc.login.config.PositionSettings.of(
-                        world.getName(),
-                        spawn.getX(), spawn.getY(), spawn.getZ(),
-                        spawn.getYaw(), spawn.getPitch()
-                ));
+        var updated = plugin.settings().authLobby().withDefaultLobby(world.getName(), positionOf(spawn));
         if (!plugin.saveAuthLobby(updated)) {
             sender.sendMessage(plugin.messages().component("error.database", Map.of()));
             return;
@@ -424,6 +443,39 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
                 "y", format(spawn.getY()),
                 "z", format(spawn.getZ())
         )));
+    }
+
+    private void setDefaultLobbySpawn(CommandSender sender) {
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage(plugin.messages().component("error.player-only", Map.of()));
+            return;
+        }
+        Location location = player.getLocation();
+        if (location.getWorld() == null) {
+            sender.sendMessage(plugin.messages().component("admin.lobby-world-missing", Map.of("world", "unknown")));
+            return;
+        }
+        var updated = plugin.settings().authLobby().withDefaultLobbySpawn(positionOf(location));
+        if (!plugin.saveAuthLobby(updated)) {
+            sender.sendMessage(plugin.messages().component("error.database", Map.of()));
+            return;
+        }
+        sender.sendMessage(plugin.messages().component("admin.default-lobby-spawn-set", Map.of(
+                "world", location.getWorld().getName(),
+                "x", format(location.getX()),
+                "y", format(location.getY()),
+                "z", format(location.getZ())
+        )));
+    }
+
+    private static net.blazemc.login.config.PositionSettings positionOf(Location location) {
+        org.bukkit.World world = location.getWorld();
+        return net.blazemc.login.config.PositionSettings.of(
+                world == null ? "" : world.getName(),
+                world == null ? "" : world.getUID().toString(),
+                location.getX(), location.getY(), location.getZ(),
+                location.getYaw(), location.getPitch()
+        );
     }
 
     private List<String> worldNames() {

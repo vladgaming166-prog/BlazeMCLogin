@@ -18,5 +18,11 @@ class PaperApiPresenceTest {
         assertNotNull(AsyncChatEvent.class);
         assertNotNull(org.bukkit.command.CommandExecutor.class);
         assertNotNull(org.bukkit.plugin.messaging.PluginMessageListener.class);
+        @SuppressWarnings("removal")
+        Class<?> spawnLocationEvent = org.spigotmc.event.player.PlayerSpawnLocationEvent.class;
+        assertNotNull(spawnLocationEvent);
+        assertNotNull(org.bukkit.event.player.PlayerCommandSendEvent.class);
+        assertNotNull(org.bukkit.event.player.PlayerChangedWorldEvent.class);
+        assertNotNull(org.bukkit.event.player.PlayerRespawnEvent.class);
     }
 }

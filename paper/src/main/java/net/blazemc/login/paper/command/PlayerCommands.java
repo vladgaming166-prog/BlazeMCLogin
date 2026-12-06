@@ -96,11 +96,13 @@ public final class PlayerCommands implements CommandExecutor, TabCompleter {
                     }
                     player.sendMessage(plugin.messages().component(messageKey(result.outcome()), Map.of()));
                     if (result.authenticates()) {
+                        plugin.prompts().onAuthenticated(player);
                         plugin.authLobby().sendToDefaultLobby(player, plugin.auth().pending(player.getUniqueId()));
                     } else if (result.outcome() == AuthOutcome.LOGGED_OUT) {
                         PendingPlayer current = plugin.auth().pending(player.getUniqueId());
                         if (current != null) {
                             plugin.authLobby().sendToAuthLobby(player, current);
+                            plugin.prompts().showImmediate(player, current);
                         }
                     }
                 }));
@@ -131,6 +133,38 @@ public final class PlayerCommands implements CommandExecutor, TabCompleter {
             case DATABASE_ERROR -> "error.database";
             case IDENTITY_CONFLICT -> "error.identity-conflict";
         };
+    }
+
+    public void executeLogin(Player player, String password) {
+        PendingPlayer pending = pendingOrTrack(player);
+        if (password == null || password.isBlank()) {
+            player.sendMessage(plugin.messages().component("login.usage", Map.of()));
+            return;
+        }
+        login(player, pending, new String[]{password});
+    }
+
+    public void executeRegister(Player player, String password, String confirm) {
+        PendingPlayer pending = pendingOrTrack(player);
+        if (password == null || confirm == null) {
+            player.sendMessage(plugin.messages().component("register.usage", Map.of()));
+            return;
+        }
+        register(player, pending, new String[]{password, confirm});
+    }
+
+    private PendingPlayer pendingOrTrack(Player player) {
+        PendingPlayer pending = plugin.auth().pending(player.getUniqueId());
+        if (pending != null) {
+            return pending;
+        }
+        return plugin.auth().trackJoin(
+                player.getUniqueId(),
+                player.getName(),
+                plugin.ipHasher().hashNormalized(PaperPlayers.normalizedIp(player)),
+                PaperPlayers.normalizedIp(player),
+                System.currentTimeMillis()
+        );
     }
 
     @Override

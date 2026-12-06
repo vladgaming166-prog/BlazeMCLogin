@@ -1,17 +1,16 @@
 package net.blazemc.login.paper.listener;
 
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import net.blazemc.login.auth.AuthOutcome;
 import net.blazemc.login.auth.AuthResult;
 import net.blazemc.login.auth.PendingPlayer;
-import net.blazemc.login.ip.AccountLimitService;
-import net.blazemc.login.model.AccountType;
+import net.blazemc.login.config.AccountLimitSettings;
+import net.blazemc.login.ip.IpAddressNormalizer;
 import net.blazemc.login.paper.BlazeMCLoginPlugin;
 import net.blazemc.login.paper.PaperPlayers;
+import net.blazemc.login.paper.lobby.AuthLobbyService;
 import net.blazemc.login.premium.PlayerIdentities;
-import net.blazemc.login.storage.AccountRecord;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -38,21 +37,14 @@ public final class JoinQuitListener implements Listener {
         } catch (RuntimeException ex) {
             ip = "0.0.0.0";
         }
-        if (plugin.auth().settings().accountLimits().blacklist() != null) {
-            AccountLimitService.Decision listed = new AccountLimitService(plugin.accounts(), plugin.ipHasher())
-                    .checkNewRegistration(ip, AccountType.UNKNOWN, plugin.settings().accountLimits(), false);
-            if (listed == AccountLimitService.Decision.BLACKLISTED) {
-                player.kick(plugin.messages().component("kick.blacklisted", Map.of()));
-                return;
-            }
+        if (isBlacklisted(ip)) {
+            player.kick(plugin.messages().component("kick.blacklisted", Map.of()));
+            return;
         }
         String ipHash = plugin.ipHasher().hashNormalized(ip);
-        logIdentity(player);
         PendingPlayer pending = plugin.auth().trackJoin(player.getUniqueId(), player.getName(), ipHash, ip, System.currentTimeMillis());
-        Location loc = player.getLocation();
-        String world = loc.getWorld() == null ? "world" : loc.getWorld().getName();
-        pending.captureJoinLocation(world, loc.getX(), loc.getY(), loc.getZ(), loc.getYaw(), loc.getPitch());
-        pending.freezeAt(world, loc.getX(), loc.getY(), loc.getZ(), loc.getYaw(), loc.getPitch());
+        applyCapturedSpawn(player, pending);
+        freezeAtCurrent(player, pending);
         plugin.workers().database().execute(() -> {
             AuthResult result = plugin.auth().handleJoin(pending, PaperPlayers.hasBypassLogin(player), System.currentTimeMillis());
             if (result.outcome() == AuthOutcome.IDENTITY_CONFLICT && result.account() != null) {
@@ -66,72 +58,100 @@ public final class JoinQuitListener implements Listener {
         });
     }
 
-    private void logIdentity(Player player) {
-        UUID uuid = player.getUniqueId();
-        String name = player.getName();
-        UUID offline = PlayerIdentities.offlineUuid(name);
-        Optional<AccountRecord> byUuid = plugin.accounts().findByUuid(uuid);
-        Optional<AccountRecord> byName = plugin.accounts().findByUsername(name);
-        boolean conflict = byName.isPresent() && !byName.get().uuid().equals(uuid);
-        plugin.getLogger().info("[identity] player=" + name
-                + " serverUuid=" + uuid
-                + " usedByPlugin=" + uuid
-                + " offlineUuid=" + offline
-                + " type=" + (PlayerIdentities.matchesOfflineUuid(uuid, name) ? "CRACKED" : "PREMIUM-OR-FORWARDED")
-                + " existingByUuid=" + byUuid.map(record -> record.uuid() + "/" + record.accountType()).orElse("none")
-                + " existingByName=" + byName.map(record -> record.uuid() + "/" + record.accountType()).orElse("none")
-                + " conflict=" + conflict);
+    private boolean isBlacklisted(String normalizedIp) {
+        AccountLimitSettings limits = plugin.settings().accountLimits();
+        if (limits.blacklist() == null || limits.blacklist().isEmpty()) {
+            return false;
+        }
+        String ipHash = plugin.ipHasher().hashNormalized(normalizedIp);
+        for (String entry : limits.blacklist()) {
+            if (entry == null || entry.isBlank()) {
+                continue;
+            }
+            if (entry.trim().equalsIgnoreCase(ipHash)) {
+                return true;
+            }
+            try {
+                if (IpAddressNormalizer.normalize(entry).equals(normalizedIp)) {
+                    return true;
+                }
+            } catch (RuntimeException ignored) {
+                if (entry.trim().equalsIgnoreCase(normalizedIp)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void applyCapturedSpawn(Player player, PendingPlayer pending) {
+        AuthLobbyService.CapturedSpawn original = plugin.authLobby().takeOriginalSpawn(player.getUniqueId());
+        if (original != null && original.world() != null && !original.world().isBlank()) {
+            pending.captureJoinLocation(original.world(), original.x(), original.y(), original.z(),
+                    original.yaw(), original.pitch());
+            return;
+        }
+        Location loc = player.getLocation();
+        String world = loc.getWorld() == null ? "world" : loc.getWorld().getName();
+        pending.captureJoinLocation(world, loc.getX(), loc.getY(), loc.getZ(), loc.getYaw(), loc.getPitch());
+    }
+
+    private void freezeAtCurrent(Player player, PendingPlayer pending) {
+        Location loc = player.getLocation();
+        if (loc.getWorld() == null) {
+            return;
+        }
+        pending.freezeAt(loc.getWorld().getName(), loc.getX(), loc.getY(), loc.getZ(), loc.getYaw(), loc.getPitch());
+        if (plugin.authLobby().isAuthWorld(loc.getWorld())) {
+            pending.markSentToAuthLobby();
+        }
     }
 
     private void afterJoin(Player player, PendingPlayer pending, AuthResult result) {
         if (!player.isOnline()) {
             return;
         }
-        if (result.outcome() == net.blazemc.login.auth.AuthOutcome.ACCOUNT_LOCKED) {
+        logIdentity(player, result);
+        if (result.outcome() == AuthOutcome.ACCOUNT_LOCKED) {
             player.kick(plugin.messages().component("kick.locked", Map.of()));
             return;
         }
         if (result.authenticates() || pending.authenticated()) {
+            plugin.prompts().onAuthenticated(player);
             plugin.authLobby().sendToDefaultLobby(player, pending);
             return;
         }
-        int wait = plugin.settings().premium().autoLoginEnabled()
-                ? Math.max(0, plugin.settings().premium().waitForBridgeMillis())
-                : 0;
-        if (wait <= 0) {
-            plugin.authLobby().sendToAuthLobby(player, pending);
-            prompt(player, pending);
-            return;
-        }
-        plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
-            if (!player.isOnline()) {
-                return;
-            }
-            if (pending.authenticated()) {
-                plugin.authLobby().sendToDefaultLobby(player, pending);
-                return;
-            }
-            plugin.authLobby().sendToAuthLobby(player, pending);
-            prompt(player, pending);
-        }, Math.max(1L, wait / 50L));
+        plugin.authLobby().sendToAuthLobby(player, pending);
+        plugin.prompts().showImmediate(player, pending);
     }
 
-    private void prompt(Player player, PendingPlayer pending) {
-        if (!player.isOnline() || pending.authenticated()) {
-            return;
-        }
-        boolean registered = plugin.accounts().findByUuid(player.getUniqueId()).isPresent()
-                || plugin.accounts().findByUsername(player.getName()).isPresent();
-        player.sendMessage(plugin.messages().component(registered ? "login.prompt" : "register.prompt", Map.of()));
+    private void logIdentity(Player player, AuthResult result) {
+        UUID uuid = player.getUniqueId();
+        String name = player.getName();
+        UUID offline = PlayerIdentities.offlineUuid(name);
+        plugin.getLogger().info("[identity] player=" + name
+                + " serverUuid=" + uuid
+                + " usedByPlugin=" + uuid
+                + " offlineUuid=" + offline
+                + " type=" + (PlayerIdentities.matchesOfflineUuid(uuid, name) ? "CRACKED" : "PREMIUM-OR-FORWARDED")
+                + " outcome=" + result.outcome()
+                + " existing=" + (result.account() == null ? "none" : result.account().uuid() + "/" + result.account().accountType()));
     }
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        plugin.auth().untrack(event.getPlayer().getUniqueId());
+        cleanup(event.getPlayer());
     }
 
     @EventHandler
     public void onKick(PlayerKickEvent event) {
-        plugin.auth().untrack(event.getPlayer().getUniqueId());
+        cleanup(event.getPlayer());
+    }
+
+    private void cleanup(Player player) {
+        UUID uuid = player.getUniqueId();
+        plugin.auth().untrack(uuid);
+        plugin.prompts().forget(uuid);
+        plugin.authLobby().forget(uuid);
     }
 }

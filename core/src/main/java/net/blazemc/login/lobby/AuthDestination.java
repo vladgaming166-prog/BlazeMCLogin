@@ -6,6 +6,7 @@ package net.blazemc.login.lobby;
 public record AuthDestination(
         boolean present,
         String world,
+        String worldUid,
         boolean hasCoordinates,
         double x,
         double y,
@@ -15,20 +16,28 @@ public record AuthDestination(
         String kind
 ) {
     public static AuthDestination none() {
-        return new AuthDestination(false, "", false, 0, 80, 0, 0, 0, "none");
+        return new AuthDestination(false, "", "", false, 0, 80, 0, 0, 0, "none");
     }
 
     public static AuthDestination position(String world, double x, double y, double z, float yaw, float pitch, String kind) {
-        if (world == null || world.isBlank()) {
+        return position(world, "", x, y, z, yaw, pitch, kind);
+    }
+
+    public static AuthDestination position(String world, String worldUid, double x, double y, double z, float yaw, float pitch, String kind) {
+        if ((world == null || world.isBlank()) && (worldUid == null || worldUid.isBlank())) {
             return none();
         }
-        return new AuthDestination(true, world, true, x, y, z, yaw, pitch, kind);
+        return new AuthDestination(true, world == null ? "" : world, worldUid == null ? "" : worldUid, true, x, y, z, yaw, pitch, kind);
     }
 
     public static AuthDestination worldOnly(String world, String kind) {
-        if (world == null || world.isBlank()) {
+        return worldOnly(world, "", kind);
+    }
+
+    public static AuthDestination worldOnly(String world, String worldUid, String kind) {
+        if ((world == null || world.isBlank()) && (worldUid == null || worldUid.isBlank())) {
             return none();
         }
-        return new AuthDestination(true, world, false, 0, 80, 0, 0, 0, kind);
+        return new AuthDestination(true, world == null ? "" : world, worldUid == null ? "" : worldUid, false, 0, 80, 0, 0, 0, kind);
     }
 }

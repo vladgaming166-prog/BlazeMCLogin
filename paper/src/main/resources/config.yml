@@ -19,3 +19,37 @@ use-proxy-forwarded-address: true
 
 # Worker threads for password hashing and database I/O (never the main thread).
 async-threads: 4
+
+# =============================================================================
+# Authentication reminders (unauthenticated players only)
+# Chat, action-bar and title text live in lang/messages-*.yml and support
+# Minecraft color codes (& and hex &#RRGGBB).
+# =============================================================================
+auth:
+  reminders:
+    chat-enabled: true
+    # Seconds between chat reminders. Default 5.
+    interval-seconds: 5
+    action-bar-enabled: true
+  title:
+    enabled: true
+    fade-in-ticks: 10
+    stay-ticks: 70
+    fade-out-ticks: 10
+    # How often the title is refreshed while still unauthenticated.
+    # Must be at least stay+fade-out to avoid flicker.
+    refresh-seconds: 4
+
+# =============================================================================
+# Related files (not overwritten on upgrade)
+# =============================================================================
+# auth-lobby.yml          Auth Lobby / Auth World / Default Lobby coordinates
+#                         Commands: /bml setauthlobby, setauthworld,
+#                         setauthworldspawn, setdefaultlobbyworld,
+#                         setdefaultlobbyspawn
+# login-restrictions.yml  Freeze, commands, inventory, damage, interactions
+# security.yml            Max login attempts, lockout, timeout, password policy
+# premium.yml             Premium auto-login and existing Velocity Bridge HMAC
+# sessions.yml            Reconnect sessions
+# database.yml            SQLite / MySQL / MariaDB
+# login-spawn.yml         Legacy login spawn (never used as a default-lobby fallback)

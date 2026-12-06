@@ -1,5 +1,7 @@
 package net.blazemc.login.paper.lobby;
 
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import net.blazemc.login.auth.PendingPlayer;
 import net.blazemc.login.config.AuthLobbySettings;
@@ -11,26 +13,73 @@ import org.bukkit.World;
 import org.bukkit.entity.Player;
 
 /**
- * Main-thread teleports for Auth Lobby and Default Lobby. Missing worlds are
- * retried a few times and never throw into the join flow.
+ * Main-thread teleports for Auth Lobby and Default Lobby. Missing Auth Lobby
+ * worlds are never replaced with the default lobby.
  */
 public final class AuthLobbyService {
 
     private static final int WORLD_RETRY_TICKS = 10;
     private static final int WORLD_RETRY_ATTEMPTS = 12;
+    private static final int MISSING_AUTH_WORLD_RETRY_TICKS = 100;
 
     private final BlazeMCLoginPlugin plugin;
+    private final ConcurrentHashMap<UUID, CapturedSpawn> originalSpawns = new ConcurrentHashMap<>();
+    private volatile String lastMissingAuthWorldLog;
 
     public AuthLobbyService(BlazeMCLoginPlugin plugin) {
         this.plugin = plugin;
+    }
+
+    public void rememberOriginalSpawn(Player player, Location location) {
+        if (player == null || location == null) {
+            return;
+        }
+        rememberOriginalSpawn(player.getUniqueId(), location);
+    }
+
+    public void rememberOriginalSpawn(UUID uuid, Location location) {
+        if (uuid == null || location == null) {
+            return;
+        }
+        originalSpawns.putIfAbsent(uuid, CapturedSpawn.from(location));
+    }
+
+    public CapturedSpawn takeOriginalSpawn(UUID uuid) {
+        if (uuid == null) {
+            return null;
+        }
+        return originalSpawns.remove(uuid);
+    }
+
+    public void forget(UUID uuid) {
+        if (uuid != null) {
+            originalSpawns.remove(uuid);
+        }
+    }
+
+    public Location resolveAuthLobbyLocation() {
+        AuthDestination destination = unauthenticatedDestination();
+        World world = resolveWorld(destination);
+        if (world == null) {
+            return null;
+        }
+        return locationIn(world, destination);
+    }
+
+    public AuthDestination unauthenticatedDestination() {
+        return AuthLobbyResolver.unauthenticated(plugin.settings().authLobby(), effectiveLoginSpawn());
     }
 
     public void sendToAuthLobby(Player player, PendingPlayer pending) {
         if (player == null || pending == null || !player.isOnline() || pending.authenticated()) {
             return;
         }
-        AuthDestination destination = AuthLobbyResolver.unauthenticated(
-                plugin.settings().authLobby(), effectiveLoginSpawn());
+        AuthDestination destination = unauthenticatedDestination();
+        if (!destination.present()) {
+            logMissingAuthDestination(player);
+            freezeInPlace(player, pending);
+            return;
+        }
         teleport(player, pending, destination, true, 0);
     }
 
@@ -55,6 +104,21 @@ public final class AuthLobbyService {
         return AuthLobbyResolver.isAuthWorld(plugin.settings().authLobby(), effectiveLoginSpawn(), worldName);
     }
 
+    public boolean isAuthWorld(World world) {
+        if (world == null) {
+            return false;
+        }
+        AuthDestination destination = unauthenticatedDestination();
+        if (!destination.present()) {
+            return false;
+        }
+        if (destination.worldUid() != null && !destination.worldUid().isBlank()
+                && destination.worldUid().equalsIgnoreCase(world.getUID().toString())) {
+            return true;
+        }
+        return destination.world() != null && destination.world().equalsIgnoreCase(world.getName());
+    }
+
     private net.blazemc.login.config.LoginSpawnSettings effectiveLoginSpawn() {
         var spawn = plugin.settings().loginSpawn();
         if (spawn.enabled() || !plugin.settings().restrictions().teleportToLoginSpawn()) {
@@ -74,12 +138,13 @@ public final class AuthLobbyService {
             );
         }
         for (World world : plugin.getServer().getWorlds()) {
-            if (world == null || isAuthWorld(world.getName())) {
+            if (world == null || isAuthWorld(world)) {
                 continue;
             }
             Location spawn = world.getSpawnLocation();
             return AuthDestination.position(
                     world.getName(),
+                    world.getUID().toString(),
                     spawn.getX(), spawn.getY(), spawn.getZ(),
                     spawn.getYaw(), spawn.getPitch(),
                     "server-default-spawn"
@@ -89,7 +154,7 @@ public final class AuthLobbyService {
     }
 
     private void teleport(Player player, PendingPlayer pending, AuthDestination destination, boolean authLobby, int attempt) {
-        if (!destination.present() || player == null || !player.isOnline()) {
+        if (player == null || !player.isOnline()) {
             return;
         }
         if (!plugin.getServer().isPrimaryThread()) {
@@ -103,15 +168,30 @@ public final class AuthLobbyService {
         if (!authLobby && !pending.authenticated()) {
             return;
         }
-        World world = plugin.getServer().getWorld(destination.world());
+        if (!destination.present()) {
+            if (authLobby) {
+                logMissingAuthDestination(player);
+                freezeInPlace(player, pending);
+            }
+            return;
+        }
+        World world = resolveWorld(destination);
         if (world == null) {
+            if (authLobby) {
+                logMissingAuthWorld(destination);
+                freezeInPlace(player, pending);
+                plugin.getServer().getScheduler().runTaskLater(plugin,
+                        () -> teleport(player, pending, destination, true, attempt + 1),
+                        MISSING_AUTH_WORLD_RETRY_TICKS);
+                return;
+            }
             if (attempt < WORLD_RETRY_ATTEMPTS) {
                 plugin.getServer().getScheduler().runTaskLater(plugin,
-                        () -> teleport(player, pending, destination, authLobby, attempt + 1),
+                        () -> teleport(player, pending, destination, false, attempt + 1),
                         WORLD_RETRY_TICKS);
                 return;
             }
-            plugin.getLogger().warning("Auth destination world '" + destination.world()
+            plugin.getLogger().warning("Default lobby world '" + destination.world()
                     + "' is not loaded. Skipping " + destination.kind() + " teleport for " + player.getName() + ".");
             return;
         }
@@ -132,9 +212,63 @@ public final class AuthLobbyService {
                 pending.markSentToAuthLobby();
             }
             player.teleport(location);
+            plugin.debug("Teleported " + player.getName() + " to " + destination.kind()
+                    + " world=" + world.getName() + " uuid=" + world.getUID());
         } catch (RuntimeException ex) {
             plugin.getLogger().log(Level.WARNING, "Unable to teleport " + player.getName() + " for " + destination.kind(), ex);
         }
+    }
+
+    private World resolveWorld(AuthDestination destination) {
+        if (destination == null || !destination.present()) {
+            return null;
+        }
+        if (destination.worldUid() != null && !destination.worldUid().isBlank()) {
+            try {
+                World byUid = plugin.getServer().getWorld(UUID.fromString(destination.worldUid()));
+                if (byUid != null) {
+                    return byUid;
+                }
+            } catch (IllegalArgumentException ignored) {
+                // fall through to name lookup
+            }
+        }
+        if (destination.world() != null && !destination.world().isBlank()) {
+            return plugin.getServer().getWorld(destination.world());
+        }
+        return null;
+    }
+
+    private void freezeInPlace(Player player, PendingPlayer pending) {
+        Location current = player.getLocation();
+        if (current.getWorld() == null) {
+            return;
+        }
+        pending.freezeAt(current.getWorld().getName(), current.getX(), current.getY(), current.getZ(),
+                current.getYaw(), current.getPitch());
+    }
+
+    private void logMissingAuthDestination(Player player) {
+        String key = "none";
+        if (key.equals(lastMissingAuthWorldLog)) {
+            return;
+        }
+        lastMissingAuthWorldLog = key;
+        plugin.getLogger().severe("Auth Lobby is not configured. Unauthenticated player "
+                + player.getName() + " will stay frozen in place. Use /bml setauthlobby. "
+                + "They will NOT be sent to the default lobby.");
+    }
+
+    private void logMissingAuthWorld(AuthDestination destination) {
+        String key = destination.world() + "|" + destination.worldUid();
+        if (key.equals(lastMissingAuthWorldLog)) {
+            return;
+        }
+        lastMissingAuthWorldLog = key;
+        plugin.getLogger().severe("Auth Lobby world is not loaded (name='" + destination.world()
+                + "', uid='" + destination.worldUid() + "', kind=" + destination.kind()
+                + "). Unauthenticated players will stay restricted here and retry. "
+                + "They will NOT be sent to the default lobby.");
     }
 
     private static boolean alreadyAt(Player player, Location location) {
@@ -142,7 +276,7 @@ public final class AuthLobbyService {
         if (current.getWorld() == null || location.getWorld() == null) {
             return false;
         }
-        if (!current.getWorld().getName().equalsIgnoreCase(location.getWorld().getName())) {
+        if (!current.getWorld().getUID().equals(location.getWorld().getUID())) {
             return false;
         }
         return current.distanceSquared(location) < 0.25;
@@ -158,5 +292,17 @@ public final class AuthLobbyService {
 
     public AuthLobbySettings settings() {
         return plugin.settings().authLobby();
+    }
+
+    public record CapturedSpawn(String world, String worldUid, double x, double y, double z, float yaw, float pitch) {
+        static CapturedSpawn from(Location location) {
+            World world = location.getWorld();
+            return new CapturedSpawn(
+                    world == null ? "" : world.getName(),
+                    world == null ? "" : world.getUID().toString(),
+                    location.getX(), location.getY(), location.getZ(),
+                    location.getYaw(), location.getPitch()
+            );
+        }
     }
 }

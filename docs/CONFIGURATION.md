@@ -4,7 +4,7 @@ All files live in `plugins/BlazeMCLogin/`.
 
 | File | Purpose |
 | --- | --- |
-| `config.yml` | Language (`ro` / `en` / `ro-ascii`), debug, proxy address, worker threads |
+| `config.yml` | Language (`ro` / `en` / `ro-ascii`), debug, proxy address, worker threads, chat/title reminders |
 | `messages.yml` | Prefix and optional per-key overrides |
 | `lang/messages-*.yml` | Full translations (edit these to customise a language) |
 | `security.yml` | Brute-force, password policy, Argon2id, HMAC secrets |
@@ -56,21 +56,24 @@ Success message (exact gradient):
 
 | Command | Permission | Effect |
 | --- | --- | --- |
-| `/bml setauthlobby` | `blazemclogin.lobby` | Save the player's world, XYZ, yaw, and pitch as the Auth Lobby |
+| `/bml setauthlobby` | `blazemclogin.lobby` | Save the player's world UUID, name, XYZ, yaw, and pitch as the Auth Lobby |
 | `/bml setauthworld <world>` | `blazemclogin.lobby` | Optional dedicated world for unauthenticated players (must be loaded) |
 | `/bml setauthworldspawn` | `blazemclogin.lobby` | Save the current position as the Auth World spawn |
 | `/bml setdefaultlobbyworld <world>` | `blazemclogin.lobby` | Default lobby after login/register/premium (must be loaded) |
+| `/bml setdefaultlobbyspawn` | `blazemclogin.lobby` | Save the current position as the Default Lobby spawn |
 
 Teleport priority for unauthenticated players:
 
 1. Auth World + Auth World spawn, if both are set
 2. Auth World with the saved Auth Lobby coordinates and rotation
 3. Auth Lobby from `/bml setauthlobby`
-4. Legacy `login-spawn.yml` if enabled
+4. Legacy `login-spawn.yml` if enabled and that world is **not** the Default Lobby
 
-After a successful `/login`, `/register`, premium auto-login, session restore, or bypass, the player is teleported once to the Default Lobby. If no Default Lobby is configured, players who were sent to the Auth Lobby return to their original join location (or the first non-auth world spawn). Authenticated players are never sent back to the Auth Lobby.
+The Default Lobby is never used as an authentication fallback.
 
-Missing or unloaded worlds are retried on the main thread and then skipped with a warning. The plugin does not crash.
+First spawn is rewritten in `PlayerSpawnLocationEvent` so the client does not load the previous logout location or the normal lobby. Missing or unloaded Auth Lobby worlds leave the player frozen in place, log a severe error, and retry. They are never sent to the Default Lobby.
+
+After a successful `/login`, `/register`, premium auto-login, session restore, or bypass, the player is teleported once to the Default Lobby spawn (or the Default Lobby world spawn). If no Default Lobby is configured, players who were sent to the Auth Lobby return to their original join location (or the first non-auth world spawn). Authenticated players are never sent back to the Auth Lobby.
 
 World names for `setauthworld` and `setdefaultlobbyworld` tab-complete from loaded worlds.
 

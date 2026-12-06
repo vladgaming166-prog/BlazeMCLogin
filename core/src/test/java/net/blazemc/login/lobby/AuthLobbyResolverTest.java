@@ -125,6 +125,27 @@ class AuthLobbyResolverTest {
     }
 
     @Test
+    void unauthenticatedNeverUsesDefaultLobbyAsFallback() {
+        AuthLobbySettings settings = AuthLobbySettings.defaults()
+                .withDefaultLobby("lobby", PositionSettings.of("lobby", 0, 64, 0, 0, 0));
+        AuthDestination destination = AuthLobbyResolver.unauthenticated(
+                settings, new LoginSpawnSettings(true, "lobby", 1, 2, 3, 0, 0));
+        assertThat(destination.present()).isFalse();
+        assertThat(destination.kind()).isNotEqualTo("default-lobby");
+        assertThat(destination.kind()).isNotEqualTo("legacy-login-spawn");
+    }
+
+    @Test
+    void yamlRoundTripKeepsWorldUid() throws Exception {
+        AuthLobbySettings original = AuthLobbySettings.defaults()
+                .withAuthLobby(PositionSettings.of("auth", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", 1, 80, 1, 0, 0));
+        AuthLobbyYaml.save(temp, original);
+        AuthLobbySettings loaded = AuthLobbyYaml.load(temp);
+        assertThat(loaded.authLobby().worldUid()).isEqualTo("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        assertThat(loaded.authLobby().world()).isEqualTo("auth");
+    }
+
+    @Test
     void yamlRoundTripKeepsPositions() throws Exception {
         AuthLobbySettings original = AuthLobbySettings.defaults()
                 .withAuthLobby(PositionSettings.of("auth", 1.5, 80, 2.25, 12.5f, -3f))

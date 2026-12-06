@@ -16,8 +16,19 @@ public final class ConfigLoader {
         Map<String, Object> database = YamlSupport.load(dataFolder.resolve("database.yml"));
         Map<String, Object> spawn = YamlSupport.load(dataFolder.resolve("login-spawn.yml"));
         AuthLobbySettings authLobby = AuthLobbyYaml.load(dataFolder);
+        PromptSettings prompts = new PromptSettings(
+                YamlSupport.bool(general, "auth.reminders.chat-enabled", YamlSupport.bool(general, "auth.chat-enabled", true)),
+                YamlSupport.integer(general, "auth.reminders.interval-seconds", YamlSupport.integer(general, "auth.reminder-interval-seconds", 5)),
+                YamlSupport.bool(general, "auth.reminders.action-bar-enabled", true),
+                YamlSupport.bool(general, "auth.title.enabled", true),
+                YamlSupport.integer(general, "auth.title.fade-in-ticks", 10),
+                YamlSupport.integer(general, "auth.title.stay-ticks", 70),
+                YamlSupport.integer(general, "auth.title.fade-out-ticks", 10),
+                YamlSupport.integer(general, "auth.title.refresh-seconds", 4)
+        );
         PluginSettings loaded = fromMaps(general, security, premium, sessions, limits, restrictions, database, spawn);
         loaded.setAuthLobby(authLobby);
+        loaded.setPrompts(prompts);
         return loaded;
     }
 

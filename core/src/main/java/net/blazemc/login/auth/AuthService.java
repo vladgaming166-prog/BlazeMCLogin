@@ -78,9 +78,11 @@ public final class AuthService {
         Optional<AccountRecord> byUuid = accounts.findByUuid(player.uuid());
         Optional<AccountRecord> byName = accounts.findByUsername(player.username());
         if (byName.isPresent() && !byName.get().uuid().equals(player.uuid())) {
+            player.markAccount(true);
             return AuthResult.of(AuthOutcome.IDENTITY_CONFLICT, byName.get());
         }
         Optional<AccountRecord> existing = byUuid.or(() -> byName);
+        player.markAccount(existing.isPresent());
         if (existing.isPresent()) {
             AccountRecord account = existing.get();
             if (account.status() == AccountStatus.LOCKED) {
@@ -181,6 +183,7 @@ public final class AuthService {
         accounts.save(account);
         sessions.create(account, player.ipHash(), settings.sessions(), now);
         attempts.clear(key(player));
+        player.markAccount(true);
         player.markAuthenticated(AuthOutcome.REGISTERED);
         return AuthResult.of(AuthOutcome.REGISTERED, account);
     }

@@ -18,7 +18,10 @@ tasks.withType<JavaCompile>().configureEach {
 
 sourceSets {
     main {
-        java.setSrcDirs(listOf(rootProject.file("paper/src/main/java")))
+        java.setSrcDirs(listOf(
+            rootProject.file("paper/src/main/java"),
+            rootProject.file("paper/src/main/java21")
+        ))
         resources.setSrcDirs(listOf(rootProject.file("paper/src/main/resources")))
     }
     test {

@@ -15,6 +15,7 @@ import net.blazemc.login.auth.AuthService;
 import net.blazemc.login.config.AuthLobbySettings;
 import net.blazemc.login.config.AuthLobbyYaml;
 import net.blazemc.login.config.ConfigLoader;
+import net.blazemc.login.config.ConfigMigration;
 import net.blazemc.login.config.PluginSettings;
 import net.blazemc.login.config.SecretYaml;
 import net.blazemc.login.ip.AccountLimitService;
@@ -26,7 +27,9 @@ import net.blazemc.login.paper.command.PlayerCommands;
 import net.blazemc.login.paper.listener.JoinQuitListener;
 import net.blazemc.login.paper.listener.PremiumMessageListener;
 import net.blazemc.login.paper.listener.RestrictionListener;
+import net.blazemc.login.paper.listener.SpawnLocationListener;
 import net.blazemc.login.paper.lobby.AuthLobbyService;
+import net.blazemc.login.paper.prompt.AuthPromptService;
 import net.blazemc.login.premium.PremiumVerifier;
 import net.blazemc.login.security.Argon2PasswordHasher;
 import net.blazemc.login.security.PasswordPolicy;
@@ -53,6 +56,20 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
     private BackupService backups;
     private AccountRepository accounts;
     private AuthLobbyService authLobby;
+    private AuthPromptService prompts;
+    private PlayerCommands playerCommands;
+
+    @Override
+    public void onLoad() {
+        try {
+            Class<?> bootstrap = Class.forName("net.blazemc.login.paper.command.PaperBrigadierBootstrap");
+            bootstrap.getMethod("install", BlazeMCLoginPlugin.class).invoke(null, this);
+        } catch (ClassNotFoundException ignored) {
+            // Paper 1.20.4 adapter does not ship the Brigadier lifecycle registrar.
+        } catch (ReflectiveOperationException ex) {
+            getLogger().warning("Unable to install Brigadier command tree: " + ex.getMessage());
+        }
+    }
 
     @Override
     public void onEnable() {
@@ -61,13 +78,14 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
             reloadRuntime(false);
             getServer().getMessenger().registerIncomingPluginChannel(this, PluginConstants.CHANNEL_ID, new PremiumMessageListener(this));
             getServer().getMessenger().registerOutgoingPluginChannel(this, PluginConstants.CHANNEL_ID);
+            getServer().getPluginManager().registerEvents(new SpawnLocationListener(this), this);
             getServer().getPluginManager().registerEvents(new JoinQuitListener(this), this);
             getServer().getPluginManager().registerEvents(new RestrictionListener(this), this);
-            PlayerCommands playerCommands = new PlayerCommands(this);
-            bind("login", playerCommands);
-            bind("register", playerCommands);
-            bind("logout", playerCommands);
-            bind("changepassword", playerCommands);
+            this.playerCommands = new PlayerCommands(this);
+            bindPlayerCommand("login", playerCommands);
+            bindPlayerCommand("register", playerCommands);
+            bindPlayerCommand("logout", playerCommands);
+            bindPlayerCommand("changepassword", playerCommands);
             AdminCommand admin = new AdminCommand(this);
             bind("bmlogin", admin);
             getServer().getScheduler().runTaskTimer(this, this::tickTimeouts, 20L, 20L);
@@ -82,6 +100,10 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
     public void onDisable() {
         getServer().getMessenger().unregisterIncomingPluginChannel(this);
         getServer().getMessenger().unregisterOutgoingPluginChannel(this);
+        if (prompts != null) {
+            prompts.shutdown();
+        }
+        getServer().getScheduler().cancelTasks(this);
         if (workers != null) {
             workers.close();
         }
@@ -125,8 +147,12 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
             workers.close();
         }
         this.workers = new AsyncWorkers(settings.general().asyncThreads());
+        prompts().start();
         if (premiumSecret.length == 0 && settings.premium().autoLoginEnabled()) {
             getLogger().warning("Premium auto-login is enabled but the HMAC shared secret is not configured. Signed bridge messages will be rejected.");
+        }
+        if (!settings.authLobby().authLobby().set() && !settings.authLobby().hasAuthWorld()) {
+            getLogger().severe("Auth Lobby is not configured. Unauthenticated players will be frozen in place and will not be sent to the default lobby. Use /bml setauthlobby.");
         }
     }
 
@@ -195,6 +221,23 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
         return authLobby;
     }
 
+    public AuthPromptService prompts() {
+        if (prompts == null) {
+            prompts = new AuthPromptService(this);
+        }
+        return prompts;
+    }
+
+    public PlayerCommands playerCommands() {
+        return playerCommands;
+    }
+
+    public void debug(String message) {
+        if (settings != null && settings.general().debug()) {
+            getLogger().info("[debug] " + message);
+        }
+    }
+
     public boolean saveAuthLobby(AuthLobbySettings lobby) {
         try {
             AuthLobbyYaml.save(getDataFolder().toPath(), lobby);
@@ -204,6 +247,18 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
             getLogger().log(Level.SEVERE, "Unable to write auth-lobby.yml", ex);
             return false;
         }
+    }
+
+    private void bindPlayerCommand(String name, PlayerCommands executor) {
+        PluginCommand command = getCommand(name);
+        if (command == null) {
+            getLogger().severe("Command not defined in plugin.yml: " + name);
+            return;
+        }
+        command.setPermission(null);
+        command.setPermissionMessage("");
+        command.setExecutor(executor);
+        command.setTabCompleter(executor);
     }
 
     private void bind(String name, Object executor) {
@@ -244,6 +299,13 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
         copyIfMissing("login-spawn.yml");
         copyIfMissing("login-restrictions.yml");
         copyIfMissing("auth-lobby.yml");
+        try {
+            if (ConfigMigration.migrateConfigYml(data)) {
+                getLogger().info("Added new authentication reminder settings to config.yml without changing existing values.");
+            }
+        } catch (IOException ex) {
+            getLogger().log(Level.WARNING, "Unable to migrate config.yml", ex);
+        }
         try {
             Files.createDirectories(data.resolve("lang"));
             Files.createDirectories(data.resolve("backups"));
