@@ -32,6 +32,8 @@ public final class PendingPlayer {
     private volatile float joinPitch;
     private volatile boolean accountKnown;
     private volatile boolean registeredAccount;
+    private volatile boolean waitingForPremiumVerdict;
+    private volatile boolean promptWaitScheduled;
 
     public PendingPlayer(UUID uuid, String username, String ipHash, String normalizedIp, long joinedAt) {
         this.uuid = uuid;
@@ -80,6 +82,7 @@ public final class PendingPlayer {
     public void markAuthenticated(AuthOutcome source) {
         this.authenticated = true;
         this.authSource = source;
+        this.waitingForPremiumVerdict = false;
     }
 
     public void markPremium(PremiumVerification verification) {
@@ -91,6 +94,8 @@ public final class PendingPlayer {
         this.authenticated = false;
         this.authSource = AuthOutcome.LOGGED_OUT;
         this.postAuthTeleported = false;
+        this.waitingForPremiumVerdict = false;
+        this.promptWaitScheduled = false;
     }
 
     public void freezeAt(String world, double x, double y, double z, float yaw, float pitch) {
@@ -210,6 +215,41 @@ public final class PendingPlayer {
 
     public boolean registeredAccount() {
         return registeredAccount;
+    }
+
+    public void markWaitingForPremiumVerdict(boolean waiting) {
+        this.waitingForPremiumVerdict = waiting;
+        if (!waiting) {
+            this.promptWaitScheduled = false;
+        }
+    }
+
+    public boolean waitingForPremiumVerdict() {
+        return waitingForPremiumVerdict;
+    }
+
+    public boolean markPromptWaitScheduled() {
+        if (promptWaitScheduled) {
+            return false;
+        }
+        promptWaitScheduled = true;
+        return true;
+    }
+
+    public AuthState state() {
+        if (authenticated && premiumVerified) {
+            return AuthState.PREMIUM_VERIFIED;
+        }
+        if (authenticated) {
+            return AuthState.AUTHENTICATED;
+        }
+        if (accountKnown && registeredAccount) {
+            return AuthState.REGISTERED_NOT_AUTHENTICATED;
+        }
+        if (accountKnown) {
+            return AuthState.UNREGISTERED;
+        }
+        return AuthState.UNKNOWN;
     }
 
     public boolean timedOut(long now, int timeoutSeconds) {

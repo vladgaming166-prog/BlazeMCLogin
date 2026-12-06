@@ -142,6 +142,7 @@ public final class AuthService {
         }
         accounts.save(account);
         sessions.create(account, player.ipHash(), settings.sessions(), now);
+        player.markAccount(true);
         player.markAuthenticated(AuthOutcome.PREMIUM_AUTO_LOGIN);
         return AuthResult.of(AuthOutcome.PREMIUM_AUTO_LOGIN, account);
     }
