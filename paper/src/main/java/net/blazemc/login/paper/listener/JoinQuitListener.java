@@ -44,16 +44,9 @@ public final class JoinQuitListener implements Listener {
         String ipHash = plugin.ipHasher().hashNormalized(ip);
         PendingPlayer pending = plugin.auth().trackJoin(player.getUniqueId(), player.getName(), ipHash, ip, System.currentTimeMillis());
         Location loc = player.getLocation();
-        pending.freezeAt(loc.getWorld() == null ? "world" : loc.getWorld().getName(), loc.getX(), loc.getY(), loc.getZ(), loc.getYaw(), loc.getPitch());
-        if (plugin.settings().loginSpawn().enabled() || plugin.settings().restrictions().teleportToLoginSpawn()) {
-            var spawn = plugin.settings().loginSpawn();
-            var world = plugin.getServer().getWorld(spawn.world());
-            if (world != null) {
-                Location destination = new Location(world, spawn.x(), spawn.y(), spawn.z(), spawn.yaw(), spawn.pitch());
-                player.teleport(destination);
-                pending.freezeAt(spawn.world(), spawn.x(), spawn.y(), spawn.z(), spawn.yaw(), spawn.pitch());
-            }
-        }
+        String world = loc.getWorld() == null ? "world" : loc.getWorld().getName();
+        pending.captureJoinLocation(world, loc.getX(), loc.getY(), loc.getZ(), loc.getYaw(), loc.getPitch());
+        pending.freezeAt(world, loc.getX(), loc.getY(), loc.getZ(), loc.getYaw(), loc.getPitch());
         plugin.workers().database().execute(() -> {
             AuthResult result = plugin.auth().handleJoin(pending, PaperPlayers.hasBypassLogin(player), System.currentTimeMillis());
             plugin.getServer().getScheduler().runTask(plugin, () -> afterJoin(player, pending, result));
@@ -68,20 +61,38 @@ public final class JoinQuitListener implements Listener {
             player.kick(plugin.messages().component("kick.locked", Map.of()));
             return;
         }
-        if (pending.authenticated()) {
+        if (result.authenticates() || pending.authenticated()) {
+            plugin.authLobby().sendToDefaultLobby(player, pending);
             return;
         }
         int wait = plugin.settings().premium().autoLoginEnabled()
                 ? Math.max(0, plugin.settings().premium().waitForBridgeMillis())
                 : 0;
+        if (wait <= 0) {
+            plugin.authLobby().sendToAuthLobby(player, pending);
+            prompt(player, pending);
+            return;
+        }
         plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
-            if (!player.isOnline() || pending.authenticated()) {
+            if (!player.isOnline()) {
                 return;
             }
-            boolean registered = plugin.accounts().findByUuid(player.getUniqueId()).isPresent()
-                    || plugin.accounts().findByUsername(player.getName()).isPresent();
-            player.sendMessage(plugin.messages().component(registered ? "login.prompt" : "register.prompt", Map.of()));
+            if (pending.authenticated()) {
+                plugin.authLobby().sendToDefaultLobby(player, pending);
+                return;
+            }
+            plugin.authLobby().sendToAuthLobby(player, pending);
+            prompt(player, pending);
         }, Math.max(1L, wait / 50L));
+    }
+
+    private void prompt(Player player, PendingPlayer pending) {
+        if (!player.isOnline() || pending.authenticated()) {
+            return;
+        }
+        boolean registered = plugin.accounts().findByUuid(player.getUniqueId()).isPresent()
+                || plugin.accounts().findByUsername(player.getName()).isPresent();
+        player.sendMessage(plugin.messages().component(registered ? "login.prompt" : "register.prompt", Map.of()));
     }
 
     @EventHandler

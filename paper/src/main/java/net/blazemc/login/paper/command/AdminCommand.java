@@ -19,6 +19,7 @@ import net.blazemc.login.paper.BlazeMCLoginPlugin;
 import net.blazemc.login.storage.AccountRecord;
 import net.blazemc.login.storage.SessionRecord;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -31,7 +32,8 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBS = List.of(
             "reload", "status", "info", "accounts", "unregister", "resetpassword",
-            "lock", "unlock", "session", "invalidate-session", "backup", "migrate", "language"
+            "lock", "unlock", "session", "invalidate-session", "backup", "migrate", "language",
+            "setauthlobby", "setauthworld", "setauthworldspawn", "setdefaultlobbyworld"
     );
 
     private final BlazeMCLoginPlugin plugin;
@@ -69,6 +71,10 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
             case "backup" -> backup(sender);
             case "migrate" -> migrate(sender, args);
             case "language" -> language(sender, args);
+            case "setauthlobby" -> setAuthLobby(sender);
+            case "setauthworld" -> setAuthWorld(sender, args);
+            case "setauthworldspawn" -> setAuthWorldSpawn(sender);
+            case "setdefaultlobbyworld" -> setDefaultLobbyWorld(sender, args);
             default -> sender.sendMessage(plugin.messages().component("admin.unknown", Map.of()));
         }
         return true;
@@ -88,6 +94,8 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
             case "session", "invalidate-session" -> sender.hasPermission(PluginConstants.PERM_SESSION);
             case "backup" -> sender.hasPermission(PluginConstants.PERM_BACKUP);
             case "migrate" -> sender.hasPermission(PluginConstants.PERM_MIGRATE);
+            case "setauthlobby", "setauthworld", "setauthworldspawn", "setdefaultlobbyworld"
+                    -> sender.hasPermission(PluginConstants.PERM_LOBBY);
             default -> false;
         };
     }
@@ -292,11 +300,142 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
             if ("language".equals(sub)) {
                 return filter(List.of("ro", "en", "ro-ascii"), args[1]);
             }
+            if ("setauthworld".equals(sub) || "setdefaultlobbyworld".equals(sub)) {
+                return filter(worldNames(), args[1]);
+            }
             if ("accounts".equals(sub) || "migrate".equals(sub)) {
                 return List.of();
             }
         }
         return List.of();
+    }
+
+    private void setAuthLobby(CommandSender sender) {
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage(plugin.messages().component("error.player-only", Map.of()));
+            return;
+        }
+        Location location = player.getLocation();
+        if (location.getWorld() == null) {
+            sender.sendMessage(plugin.messages().component("admin.lobby-world-missing", Map.of("world", "unknown")));
+            return;
+        }
+        var updated = plugin.settings().authLobby().withAuthLobby(net.blazemc.login.config.PositionSettings.of(
+                location.getWorld().getName(),
+                location.getX(), location.getY(), location.getZ(),
+                location.getYaw(), location.getPitch()
+        ));
+        if (!plugin.saveAuthLobby(updated)) {
+            sender.sendMessage(plugin.messages().component("error.database", Map.of()));
+            return;
+        }
+        sender.sendMessage(plugin.messages().component("admin.auth-lobby-set", Map.of(
+                "world", location.getWorld().getName(),
+                "x", format(location.getX()),
+                "y", format(location.getY()),
+                "z", format(location.getZ())
+        )));
+    }
+
+    private void setAuthWorld(CommandSender sender, String[] args) {
+        if (args.length < 2) {
+            sender.sendMessage(plugin.messages().component("admin.lobby-usage-world", Map.of("command", "setauthworld")));
+            return;
+        }
+        org.bukkit.World world = plugin.getServer().getWorld(args[1]);
+        if (world == null) {
+            sender.sendMessage(plugin.messages().component("admin.lobby-world-missing", Map.of("world", args[1])));
+            return;
+        }
+        var updated = plugin.settings().authLobby().withAuthWorld(world.getName());
+        if (!plugin.saveAuthLobby(updated)) {
+            sender.sendMessage(plugin.messages().component("error.database", Map.of()));
+            return;
+        }
+        sender.sendMessage(plugin.messages().component("admin.auth-world-set", Map.of("world", world.getName())));
+    }
+
+    private void setAuthWorldSpawn(CommandSender sender) {
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage(plugin.messages().component("error.player-only", Map.of()));
+            return;
+        }
+        Location location = player.getLocation();
+        if (location.getWorld() == null) {
+            sender.sendMessage(plugin.messages().component("admin.lobby-world-missing", Map.of("world", "unknown")));
+            return;
+        }
+        var current = plugin.settings().authLobby();
+        String authWorld = current.hasAuthWorld() ? current.authWorld() : location.getWorld().getName();
+        if (current.hasAuthWorld() && !location.getWorld().getName().equalsIgnoreCase(current.authWorld())) {
+            sender.sendMessage(plugin.messages().component("admin.auth-world-spawn-wrong-world", Map.of(
+                    "world", current.authWorld(),
+                    "current", location.getWorld().getName()
+            )));
+            return;
+        }
+        var updated = current.withAuthWorld(authWorld).withAuthWorldSpawn(net.blazemc.login.config.PositionSettings.of(
+                location.getWorld().getName(),
+                location.getX(), location.getY(), location.getZ(),
+                location.getYaw(), location.getPitch()
+        ));
+        if (!plugin.saveAuthLobby(updated)) {
+            sender.sendMessage(plugin.messages().component("error.database", Map.of()));
+            return;
+        }
+        sender.sendMessage(plugin.messages().component("admin.auth-world-spawn-set", Map.of(
+                "world", location.getWorld().getName(),
+                "x", format(location.getX()),
+                "y", format(location.getY()),
+                "z", format(location.getZ())
+        )));
+    }
+
+    private void setDefaultLobbyWorld(CommandSender sender, String[] args) {
+        if (args.length < 2) {
+            sender.sendMessage(plugin.messages().component("admin.lobby-usage-world", Map.of("command", "setdefaultlobbyworld")));
+            return;
+        }
+        org.bukkit.World world = plugin.getServer().getWorld(args[1]);
+        if (world == null) {
+            sender.sendMessage(plugin.messages().component("admin.lobby-world-missing", Map.of("world", args[1])));
+            return;
+        }
+        Location spawn;
+        if (sender instanceof Player player && player.getWorld() != null
+                && player.getWorld().getName().equalsIgnoreCase(world.getName())) {
+            spawn = player.getLocation();
+        } else {
+            spawn = world.getSpawnLocation();
+        }
+        var updated = plugin.settings().authLobby().withDefaultLobby(world.getName(),
+                net.blazemc.login.config.PositionSettings.of(
+                        world.getName(),
+                        spawn.getX(), spawn.getY(), spawn.getZ(),
+                        spawn.getYaw(), spawn.getPitch()
+                ));
+        if (!plugin.saveAuthLobby(updated)) {
+            sender.sendMessage(plugin.messages().component("error.database", Map.of()));
+            return;
+        }
+        sender.sendMessage(plugin.messages().component("admin.default-lobby-set", Map.of(
+                "world", world.getName(),
+                "x", format(spawn.getX()),
+                "y", format(spawn.getY()),
+                "z", format(spawn.getZ())
+        )));
+    }
+
+    private List<String> worldNames() {
+        List<String> names = new ArrayList<>();
+        for (org.bukkit.World world : plugin.getServer().getWorlds()) {
+            names.add(world.getName());
+        }
+        return names;
+    }
+
+    private static String format(double value) {
+        return String.format(java.util.Locale.ROOT, "%.2f", value);
     }
 
     private List<String> onlineNames() {

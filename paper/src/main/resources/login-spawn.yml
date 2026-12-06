@@ -1,7 +1,8 @@
 # =============================================================================
-# BlazeMCLogin — optional login spawn
-# Used only when login-restrictions.teleport-to-login-spawn is true
-# or login-spawn.enabled is true.
+# BlazeMCLogin — optional login spawn (legacy fallback)
+# Prefer /bml setauthlobby and auth-lobby.yml. This file is used only when
+# no Auth Lobby is configured and login-spawn.enabled or
+# login-restrictions.teleport-to-login-spawn is true.
 # =============================================================================
 login-spawn:
   enabled: false

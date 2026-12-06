@@ -12,6 +12,7 @@ public final class PluginSettings {
     private volatile RestrictionSettings restrictions;
     private volatile DatabaseSettings database;
     private volatile LoginSpawnSettings loginSpawn;
+    private volatile AuthLobbySettings authLobby;
 
     public PluginSettings(
             GeneralSettings general,
@@ -23,6 +24,21 @@ public final class PluginSettings {
             DatabaseSettings database,
             LoginSpawnSettings loginSpawn
     ) {
+        this(general, security, premium, sessions, accountLimits, restrictions, database, loginSpawn,
+                AuthLobbySettings.defaults());
+    }
+
+    public PluginSettings(
+            GeneralSettings general,
+            SecuritySettings security,
+            PremiumSettings premium,
+            SessionSettings sessions,
+            AccountLimitSettings accountLimits,
+            RestrictionSettings restrictions,
+            DatabaseSettings database,
+            LoginSpawnSettings loginSpawn,
+            AuthLobbySettings authLobby
+    ) {
         this.general = general;
         this.security = security;
         this.premium = premium;
@@ -31,6 +47,7 @@ public final class PluginSettings {
         this.restrictions = restrictions;
         this.database = database;
         this.loginSpawn = loginSpawn;
+        this.authLobby = authLobby == null ? AuthLobbySettings.defaults() : authLobby;
     }
 
     public static PluginSettings defaults() {
@@ -42,7 +59,8 @@ public final class PluginSettings {
                 AccountLimitSettings.defaults(),
                 RestrictionSettings.defaults(),
                 DatabaseSettings.defaults(),
-                LoginSpawnSettings.defaults()
+                LoginSpawnSettings.defaults(),
+                AuthLobbySettings.defaults()
         );
     }
 
@@ -78,6 +96,14 @@ public final class PluginSettings {
         return loginSpawn;
     }
 
+    public AuthLobbySettings authLobby() {
+        return authLobby;
+    }
+
+    public void setAuthLobby(AuthLobbySettings authLobby) {
+        this.authLobby = authLobby == null ? AuthLobbySettings.defaults() : authLobby;
+    }
+
     public LanguageCode language() {
         return general.language();
     }
@@ -91,5 +117,6 @@ public final class PluginSettings {
         this.restrictions = other.restrictions;
         this.database = other.database;
         this.loginSpawn = other.loginSpawn;
+        this.authLobby = other.authLobby;
     }
 }

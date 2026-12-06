@@ -13,7 +13,8 @@ All files live in `plugins/BlazeMCLogin/`.
 | `sessions.yml` | Reconnect sessions |
 | `account-limits.yml` | Max accounts per IP, whitelist/blacklist |
 | `login-restrictions.yml` | Pre-auth freeze and allowed commands |
-| `login-spawn.yml` | Optional spawn used before login |
+| `login-spawn.yml` | Legacy pre-auth spawn (used only if Auth Lobby is unset) |
+| `auth-lobby.yml` | Auth Lobby, optional Auth World, and Default Lobby destinations |
 | `database/` | SQLite file |
 | `backups/` | Automatic and `/bmlogin backup` copies |
 
@@ -48,6 +49,30 @@ Success message (exact gradient):
 ```
 &#00FB5C&lB&#17FB6B&ll&#2EFC7A&la&#46FC88&lz&#5DFC97&le&#74FDA6&lM&#8BFDB5&lC &#A2FEC4&lL&#B9FED3&lo&#D1FEE1&lg&#E8FFF0&li&#FFFFFF&ln &r&7∙ Logat automat cu premium!
 ```
+
+## Auth Lobby
+
+`auth-lobby.yml` is written by the `/bml` lobby commands and survives restarts. It is independent of SQLite/MySQL/MariaDB account data.
+
+| Command | Permission | Effect |
+| --- | --- | --- |
+| `/bml setauthlobby` | `blazemclogin.lobby` | Save the player's world, XYZ, yaw, and pitch as the Auth Lobby |
+| `/bml setauthworld <world>` | `blazemclogin.lobby` | Optional dedicated world for unauthenticated players (must be loaded) |
+| `/bml setauthworldspawn` | `blazemclogin.lobby` | Save the current position as the Auth World spawn |
+| `/bml setdefaultlobbyworld <world>` | `blazemclogin.lobby` | Default lobby after login/register/premium (must be loaded) |
+
+Teleport priority for unauthenticated players:
+
+1. Auth World + Auth World spawn, if both are set
+2. Auth World with the saved Auth Lobby coordinates and rotation
+3. Auth Lobby from `/bml setauthlobby`
+4. Legacy `login-spawn.yml` if enabled
+
+After a successful `/login`, `/register`, premium auto-login, session restore, or bypass, the player is teleported once to the Default Lobby. If no Default Lobby is configured, players who were sent to the Auth Lobby return to their original join location (or the first non-auth world spawn). Authenticated players are never sent back to the Auth Lobby.
+
+Missing or unloaded worlds are retried on the main thread and then skipped with a warning. The plugin does not crash.
+
+World names for `setauthworld` and `setdefaultlobbyworld` tab-complete from loaded worlds.
 
 ## Secrets
 

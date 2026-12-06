@@ -20,6 +20,16 @@ public final class PendingPlayer {
     private volatile double frozenZ;
     private volatile float frozenYaw;
     private volatile float frozenPitch;
+    private volatile boolean allowNextPluginTeleport;
+    private volatile boolean sentToAuthLobby;
+    private volatile boolean postAuthTeleported;
+    private volatile boolean joinLocationSet;
+    private volatile String joinWorld;
+    private volatile double joinX;
+    private volatile double joinY;
+    private volatile double joinZ;
+    private volatile float joinYaw;
+    private volatile float joinPitch;
 
     public PendingPlayer(UUID uuid, String username, String ipHash, String normalizedIp, long joinedAt) {
         this.uuid = uuid;
@@ -78,6 +88,7 @@ public final class PendingPlayer {
     public void clearAuth() {
         this.authenticated = false;
         this.authSource = AuthOutcome.LOGGED_OUT;
+        this.postAuthTeleported = false;
     }
 
     public void freezeAt(String world, double x, double y, double z, float yaw, float pitch) {
@@ -87,6 +98,47 @@ public final class PendingPlayer {
         this.frozenZ = z;
         this.frozenYaw = yaw;
         this.frozenPitch = pitch;
+    }
+
+    public void captureJoinLocation(String world, double x, double y, double z, float yaw, float pitch) {
+        if (joinLocationSet) {
+            return;
+        }
+        this.joinLocationSet = true;
+        this.joinWorld = world;
+        this.joinX = x;
+        this.joinY = y;
+        this.joinZ = z;
+        this.joinYaw = yaw;
+        this.joinPitch = pitch;
+    }
+
+    public boolean hasJoinLocation() {
+        return joinLocationSet && joinWorld != null && !joinWorld.isBlank();
+    }
+
+    public String joinWorld() {
+        return joinWorld;
+    }
+
+    public double joinX() {
+        return joinX;
+    }
+
+    public double joinY() {
+        return joinY;
+    }
+
+    public double joinZ() {
+        return joinZ;
+    }
+
+    public float joinYaw() {
+        return joinYaw;
+    }
+
+    public float joinPitch() {
+        return joinPitch;
     }
 
     public String frozenWorld() {
@@ -111,6 +163,38 @@ public final class PendingPlayer {
 
     public float frozenPitch() {
         return frozenPitch;
+    }
+
+    public void allowNextPluginTeleport() {
+        this.allowNextPluginTeleport = true;
+    }
+
+    public boolean consumePluginTeleportPermit() {
+        if (allowNextPluginTeleport) {
+            allowNextPluginTeleport = false;
+            return true;
+        }
+        return false;
+    }
+
+    public void markSentToAuthLobby() {
+        this.sentToAuthLobby = true;
+    }
+
+    public boolean sentToAuthLobby() {
+        return sentToAuthLobby;
+    }
+
+    public boolean markPostAuthTeleported() {
+        if (postAuthTeleported) {
+            return false;
+        }
+        postAuthTeleported = true;
+        return true;
+    }
+
+    public boolean postAuthTeleported() {
+        return postAuthTeleported;
     }
 
     public boolean timedOut(long now, int timeoutSeconds) {
