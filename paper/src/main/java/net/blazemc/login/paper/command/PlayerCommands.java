@@ -2,7 +2,9 @@ package net.blazemc.login.paper.command;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import net.blazemc.login.auth.AuthOutcome;
 import net.blazemc.login.auth.AuthResult;
 import net.blazemc.login.auth.PendingPlayer;
@@ -19,6 +21,7 @@ import org.jetbrains.annotations.Nullable;
 public final class PlayerCommands implements CommandExecutor, TabCompleter {
 
     private final BlazeMCLoginPlugin plugin;
+    private final ConcurrentHashMap<UUID, Long> recentCommandNanos = new ConcurrentHashMap<>();
 
     public PlayerCommands(BlazeMCLoginPlugin plugin) {
         this.plugin = plugin;
@@ -41,6 +44,9 @@ public final class PlayerCommands implements CommandExecutor, TabCompleter {
             );
         }
         String name = command.getName().toLowerCase();
+        if (("login".equals(name) || "register".equals(name)) && duplicateCommand(player.getUniqueId())) {
+            return true;
+        }
         switch (name) {
             case "register" -> register(player, pending, args);
             case "login" -> login(player, pending, args);
@@ -136,6 +142,9 @@ public final class PlayerCommands implements CommandExecutor, TabCompleter {
     }
 
     public void executeLogin(Player player, String password) {
+        if (duplicateCommand(player.getUniqueId())) {
+            return;
+        }
         PendingPlayer pending = pendingOrTrack(player);
         if (password == null || password.isBlank()) {
             player.sendMessage(plugin.messages().component("login.usage", Map.of()));
@@ -145,12 +154,21 @@ public final class PlayerCommands implements CommandExecutor, TabCompleter {
     }
 
     public void executeRegister(Player player, String password, String confirm) {
+        if (duplicateCommand(player.getUniqueId())) {
+            return;
+        }
         PendingPlayer pending = pendingOrTrack(player);
         if (password == null || confirm == null) {
             player.sendMessage(plugin.messages().component("register.usage", Map.of()));
             return;
         }
         register(player, pending, new String[]{password, confirm});
+    }
+
+    private boolean duplicateCommand(UUID uuid) {
+        long now = System.nanoTime();
+        Long previous = recentCommandNanos.put(uuid, now);
+        return previous != null && now - previous < 50_000_000L;
     }
 
     private PendingPlayer pendingOrTrack(Player player) {

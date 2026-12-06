@@ -34,5 +34,23 @@ class PendingPlayerLobbyTest {
         pending.markAccount(true);
         assertThat(pending.registeredAccount()).isTrue();
         assertThat(pending.authenticated()).isFalse();
+        assertThat(pending.state()).isEqualTo(AuthState.REGISTERED_NOT_AUTHENTICATED);
+        pending.markAccount(false);
+        assertThat(pending.state()).isEqualTo(AuthState.UNREGISTERED);
+        pending.markAuthenticated(AuthOutcome.LOGGED_IN);
+        assertThat(pending.state()).isEqualTo(AuthState.AUTHENTICATED);
+    }
+
+    @Test
+    void unknownUntilAccountLookupAndPremiumWaitClearsOnAuth() {
+        PendingPlayer pending = new PendingPlayer(UUID.randomUUID(), "Alex", "hash", "10.0.0.2", 1L);
+        assertThat(pending.state()).isEqualTo(AuthState.UNKNOWN);
+        pending.markWaitingForPremiumVerdict(true);
+        assertThat(pending.waitingForPremiumVerdict()).isTrue();
+        assertThat(pending.markPromptWaitScheduled()).isTrue();
+        assertThat(pending.markPromptWaitScheduled()).isFalse();
+        pending.markAuthenticated(AuthOutcome.PREMIUM_AUTO_LOGIN);
+        assertThat(pending.waitingForPremiumVerdict()).isFalse();
+        assertThat(pending.state()).isEqualTo(AuthState.AUTHENTICATED);
     }
 }

@@ -6,7 +6,7 @@ BlazeMCLogin does **not** require LimboAuth or LimboAPI.
 
 | | |
 | --- | --- |
-| Plugin | BlazeMCLogin `1.2.0` |
+| Plugin | BlazeMCLogin `1.2.1` |
 | Commands | `/login` `/register` `/logout` `/changepassword` `/bmlogin` (`/blazemclogin`, `/bml`) |
 | Languages | `ro` (default), `en`, `ro-ascii` |
 | Hashing | Argon2id |
@@ -14,11 +14,11 @@ BlazeMCLogin does **not** require LimboAuth or LimboAPI.
 
 ## Download
 
-Compiled Paper JARs (branch `cursor/paper-auth-stability-2200`):
+Compiled Paper JARs (branch `cursor/premium-cracked-auth-fix-2200`):
 
-- Paper 1.21.x (Java 21 runtime): https://github.com/vladgaming166-prog/BlazeMCLogin/raw/cursor/paper-auth-stability-2200/build-output/BlazeMCLogin-Paper-1.21.x.jar
-- Paper 26.x (Java 25 runtime): https://github.com/vladgaming166-prog/BlazeMCLogin/raw/cursor/paper-auth-stability-2200/build-output/BlazeMCLogin-Paper-26.x.jar
-- Paper 1.20.4 family (Java 17+): https://github.com/vladgaming166-prog/BlazeMCLogin/raw/cursor/paper-auth-stability-2200/build-output/BlazeMCLogin-Paper-Legacy.jar
+- Paper 1.21.x (Java 21 runtime): https://github.com/vladgaming166-prog/BlazeMCLogin/raw/cursor/premium-cracked-auth-fix-2200/build-output/BlazeMCLogin-Paper-1.21.x.jar
+- Paper 26.x (Java 25 runtime): https://github.com/vladgaming166-prog/BlazeMCLogin/raw/cursor/premium-cracked-auth-fix-2200/build-output/BlazeMCLogin-Paper-26.x.jar
+- Paper 1.20.4 family (Java 17+): https://github.com/vladgaming166-prog/BlazeMCLogin/raw/cursor/premium-cracked-auth-fix-2200/build-output/BlazeMCLogin-Paper-Legacy.jar
 
 This Paper-only rework does not ship a Velocity plugin. Keep the Velocity bridge you already run.
 

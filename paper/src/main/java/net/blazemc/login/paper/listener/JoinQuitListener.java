@@ -2,6 +2,7 @@ package net.blazemc.login.paper.listener;
 
 import java.util.Map;
 import java.util.UUID;
+import java.util.logging.Level;
 import net.blazemc.login.auth.AuthOutcome;
 import net.blazemc.login.auth.AuthResult;
 import net.blazemc.login.auth.PendingPlayer;
@@ -46,7 +47,14 @@ public final class JoinQuitListener implements Listener {
         applyCapturedSpawn(player, pending);
         freezeAtCurrent(player, pending);
         plugin.workers().database().execute(() -> {
-            AuthResult result = plugin.auth().handleJoin(pending, PaperPlayers.hasBypassLogin(player), System.currentTimeMillis());
+            AuthResult result;
+            try {
+                result = plugin.auth().handleJoin(pending, PaperPlayers.hasBypassLogin(player), System.currentTimeMillis());
+            } catch (RuntimeException ex) {
+                plugin.getLogger().log(Level.SEVERE, "[auth] database lookup failed player=" + player.getName()
+                        + " paperUuid=" + player.getUniqueId(), ex);
+                result = AuthResult.of(AuthOutcome.DATABASE_ERROR);
+            }
             if (result.outcome() == AuthOutcome.IDENTITY_CONFLICT && result.account() != null) {
                 plugin.getLogger().severe("[identity] conflict player=" + player.getName()
                         + " serverUuid=" + player.getUniqueId()
@@ -54,7 +62,8 @@ public final class JoinQuitListener implements Listener {
                         + " storedType=" + result.account().accountType()
                         + " action=preserved-stored-record");
             }
-            plugin.getServer().getScheduler().runTask(plugin, () -> afterJoin(player, pending, result));
+            AuthResult joinResult = result;
+            plugin.getServer().getScheduler().runTask(plugin, () -> afterJoin(player, pending, joinResult));
         });
     }
 
@@ -111,30 +120,61 @@ public final class JoinQuitListener implements Listener {
         if (!player.isOnline()) {
             return;
         }
-        logIdentity(player, result);
+        logIdentity(player, pending, result);
         if (result.outcome() == AuthOutcome.ACCOUNT_LOCKED) {
             player.kick(plugin.messages().component("kick.locked", Map.of()));
             return;
         }
         if (result.authenticates() || pending.authenticated()) {
+            pending.markWaitingForPremiumVerdict(false);
             plugin.prompts().onAuthenticated(player);
             plugin.authLobby().sendToDefaultLobby(player, pending);
             return;
         }
         plugin.authLobby().sendToAuthLobby(player, pending);
+        if (shouldWaitForPremium(player)) {
+            if (!pending.markPromptWaitScheduled()) {
+                return;
+            }
+            pending.markWaitingForPremiumVerdict(true);
+            int wait = Math.max(0, plugin.settings().premium().waitForBridgeMillis());
+            plugin.debug("[auth] waiting " + wait + "ms for premium HMAC player=" + player.getName());
+            plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+                if (!player.isOnline() || pending.authenticated()) {
+                    pending.markWaitingForPremiumVerdict(false);
+                    return;
+                }
+                pending.markWaitingForPremiumVerdict(false);
+                plugin.getLogger().info("[auth] premium-bridge timeout player=" + player.getName()
+                        + " paperUuid=" + player.getUniqueId()
+                        + " state=" + pending.state()
+                        + " registered=" + pending.registeredAccount());
+                plugin.prompts().showImmediate(player, pending);
+            }, Math.max(1L, wait / 50L));
+            return;
+        }
         plugin.prompts().showImmediate(player, pending);
     }
 
-    private void logIdentity(Player player, AuthResult result) {
+    private boolean shouldWaitForPremium(Player player) {
+        if (!plugin.settings().premium().autoLoginEnabled() || !plugin.settings().premium().bridgeEnabled()) {
+            return false;
+        }
+        return !PlayerIdentities.matchesOfflineUuid(player.getUniqueId(), player.getName());
+    }
+
+    private void logIdentity(Player player, PendingPlayer pending, AuthResult result) {
         UUID uuid = player.getUniqueId();
         String name = player.getName();
         UUID offline = PlayerIdentities.offlineUuid(name);
-        plugin.getLogger().info("[identity] player=" + name
-                + " serverUuid=" + uuid
-                + " usedByPlugin=" + uuid
+        plugin.getLogger().info("[auth] player=" + name
+                + " paperUuid=" + uuid
                 + " offlineUuid=" + offline
-                + " type=" + (PlayerIdentities.matchesOfflineUuid(uuid, name) ? "CRACKED" : "PREMIUM-OR-FORWARDED")
+                + " detected=" + (PlayerIdentities.matchesOfflineUuid(uuid, name) ? "CRACKED" : "PREMIUM-OR-FORWARDED")
+                + " state=" + pending.state()
                 + " outcome=" + result.outcome()
+                + " registered=" + pending.registeredAccount()
+                + " accountKnown=" + pending.accountKnown()
                 + " existing=" + (result.account() == null ? "none" : result.account().uuid() + "/" + result.account().accountType()));
     }
 

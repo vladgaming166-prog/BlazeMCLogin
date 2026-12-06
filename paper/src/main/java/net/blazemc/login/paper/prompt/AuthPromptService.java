@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import net.blazemc.login.auth.AuthState;
 import net.blazemc.login.auth.PendingPlayer;
 import net.blazemc.login.config.PromptSettings;
 import net.blazemc.login.paper.BlazeMCLoginPlugin;
@@ -16,6 +17,8 @@ import org.bukkit.scheduler.BukkitTask;
  * One global timer for chat, action-bar and title reminders. No per-player tasks.
  */
 public final class AuthPromptService {
+
+    private static final long UNKNOWN_PROMPT_AFTER_MILLIS = 1500L;
 
     private final BlazeMCLoginPlugin plugin;
     private final ConcurrentHashMap<UUID, Long> lastChatMillis = new ConcurrentHashMap<>();
@@ -46,7 +49,10 @@ public final class AuthPromptService {
     }
 
     public void showImmediate(Player player, PendingPlayer pending) {
-        if (player == null || pending == null || pending.authenticated() || !pending.accountKnown()) {
+        if (player == null || pending == null || pending.authenticated()) {
+            return;
+        }
+        if (pending.waitingForPremiumVerdict()) {
             return;
         }
         sendChat(player, pending, true);
@@ -82,7 +88,10 @@ public final class AuthPromptService {
             if (pending == null || pending.authenticated()) {
                 continue;
             }
-            if (!pending.accountKnown()) {
+            if (pending.waitingForPremiumVerdict()) {
+                continue;
+            }
+            if (!pending.accountKnown() && now - pending.joinedAt() < UNKNOWN_PROMPT_AFTER_MILLIS) {
                 continue;
             }
             if (prompts.chatEnabled()) {
@@ -140,14 +149,35 @@ public final class AuthPromptService {
     }
 
     private static String chatKey(PendingPlayer pending) {
-        return pending.registeredAccount() ? "login.prompt" : "register.prompt";
+        AuthState state = pending.state();
+        if (state == AuthState.UNREGISTERED) {
+            return "register.prompt";
+        }
+        if (state == AuthState.REGISTERED_NOT_AUTHENTICATED) {
+            return "login.prompt";
+        }
+        return "auth.prompt.unknown";
     }
 
     private static String actionBarKey(PendingPlayer pending) {
-        return pending.registeredAccount() ? "login.actionbar" : "register.actionbar";
+        AuthState state = pending.state();
+        if (state == AuthState.UNREGISTERED) {
+            return "register.actionbar";
+        }
+        if (state == AuthState.REGISTERED_NOT_AUTHENTICATED) {
+            return "login.actionbar";
+        }
+        return "auth.actionbar.unknown";
     }
 
     private static String subtitleKey(PendingPlayer pending) {
-        return pending.registeredAccount() ? "auth.subtitle.login" : "auth.subtitle.register";
+        AuthState state = pending.state();
+        if (state == AuthState.UNREGISTERED) {
+            return "auth.subtitle.register";
+        }
+        if (state == AuthState.REGISTERED_NOT_AUTHENTICATED) {
+            return "auth.subtitle.login";
+        }
+        return "auth.subtitle.unknown";
     }
 }

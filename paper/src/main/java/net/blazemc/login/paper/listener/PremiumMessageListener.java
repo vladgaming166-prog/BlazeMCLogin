@@ -25,7 +25,8 @@ public final class PremiumMessageListener implements PluginMessageListener {
         if (!PluginConstants.CHANNEL_ID.equals(channel) && !"blazemclogin:v1".equalsIgnoreCase(channel)) {
             return;
         }
-        if (!plugin.settings().premium().bridgeEnabled() || !plugin.settings().premium().autoLoginEnabled()) {
+        if (!plugin.settings().premium().bridgeEnabled()) {
+            plugin.debug("[auth] ignoring HMAC: bridge disabled player=" + player.getName());
             return;
         }
         plugin.workers().database().execute(() -> handle(player, message));
@@ -43,13 +44,39 @@ public final class PremiumMessageListener implements PluginMessageListener {
                     System.currentTimeMillis()
             );
             if (!result.accepted()) {
-                if (result.outcome() != VerificationOutcome.NOT_PREMIUM) {
-                    plugin.getLogger().fine("Rejected premium bridge packet for " + player.getName() + ": " + result.outcome());
+                plugin.getLogger().info("[auth] bridge-reject player=" + player.getName()
+                        + " paperUuid=" + player.getUniqueId()
+                        + " outcome=" + result.outcome()
+                        + " autoLogin=" + plugin.settings().premium().autoLoginEnabled());
+                if (result.outcome() == VerificationOutcome.NOT_PREMIUM
+                        || result.outcome() == VerificationOutcome.UUID_MISMATCH) {
+                    plugin.getServer().getScheduler().runTask(plugin, () -> {
+                        PendingPlayer current = plugin.auth().pending(player.getUniqueId());
+                        if (current == null || current.authenticated()) {
+                            return;
+                        }
+                        current.markWaitingForPremiumVerdict(false);
+                        plugin.prompts().showImmediate(player, current);
+                    });
                 }
                 return;
             }
+            if (!plugin.settings().premium().autoLoginEnabled()) {
+                plugin.getLogger().info("[auth] verified premium but auto-login disabled player=" + player.getName()
+                        + " paperUuid=" + player.getUniqueId());
+                if (pending != null) {
+                    pending.markPremium(result.verification());
+                    pending.markWaitingForPremiumVerdict(false);
+                }
+                plugin.getServer().getScheduler().runTask(plugin, () -> {
+                    PendingPlayer current = plugin.auth().pending(player.getUniqueId());
+                    if (current != null && !current.authenticated()) {
+                        plugin.prompts().showImmediate(player, current);
+                    }
+                });
+                return;
+            }
             if (pending == null) {
-                // Message arrived before join tracking. Apply after a tick.
                 plugin.getServer().getScheduler().runTask(plugin, () -> plugin.workers().database().execute(() -> {
                     PendingPlayer created = plugin.auth().pending(player.getUniqueId());
                     if (created != null && !created.authenticated()) {
@@ -61,6 +88,7 @@ public final class PremiumMessageListener implements PluginMessageListener {
             }
             if (pending.authenticated()) {
                 pending.markPremium(result.verification());
+                pending.markWaitingForPremiumVerdict(false);
                 return;
             }
             AuthResult auth = plugin.auth().applyPremium(pending, result.verification(), System.currentTimeMillis());
@@ -71,14 +99,27 @@ public final class PremiumMessageListener implements PluginMessageListener {
     }
 
     private void notifyPremium(Player player, AuthResult auth) {
-        if (!player.isOnline() || !auth.authenticates()) {
+        if (!player.isOnline()) {
+            return;
+        }
+        PendingPlayer pending = plugin.auth().pending(player.getUniqueId());
+        if (pending != null) {
+            pending.markWaitingForPremiumVerdict(false);
+        }
+        plugin.getLogger().info("[auth] bridge-result player=" + player.getName()
+                + " paperUuid=" + player.getUniqueId()
+                + " outcome=" + auth.outcome()
+                + " state=" + (pending == null ? "none" : pending.state()));
+        if (!auth.authenticates()) {
+            if (pending != null && !pending.authenticated()) {
+                plugin.prompts().showImmediate(player, pending);
+            }
             return;
         }
         if (plugin.settings().premium().successMessage()) {
             player.sendMessage(plugin.messages().component("premium.auto-login", Map.of()));
         }
         plugin.prompts().onAuthenticated(player);
-        PendingPlayer pending = plugin.auth().pending(player.getUniqueId());
         if (pending != null) {
             plugin.authLobby().sendToDefaultLobby(player, pending);
         }
