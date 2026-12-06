@@ -77,5 +77,9 @@ public final class PremiumMessageListener implements PluginMessageListener {
         if (plugin.settings().premium().successMessage()) {
             player.sendMessage(plugin.messages().component("premium.auto-login", Map.of()));
         }
+        PendingPlayer pending = plugin.auth().pending(player.getUniqueId());
+        if (pending != null) {
+            plugin.authLobby().sendToDefaultLobby(player, pending);
+        }
     }
 }

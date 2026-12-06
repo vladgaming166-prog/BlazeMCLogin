@@ -48,6 +48,28 @@ class ConfigLoaderTest {
         Files.writeString(temp.resolve("login-restrictions.yml"), "login-restrictions:\n  allowed-commands:\n    - /login\n", StandardCharsets.UTF_8);
         Files.writeString(temp.resolve("database.yml"), "database:\n  type: SQLITE\n  sqlite:\n    file: custom.db\n", StandardCharsets.UTF_8);
         Files.writeString(temp.resolve("login-spawn.yml"), "login-spawn:\n  enabled: true\n  world: spawn\n  y: 64\n", StandardCharsets.UTF_8);
+        Files.writeString(temp.resolve("auth-lobby.yml"), """
+                auth-lobby:
+                  enabled: true
+                  world: auth
+                  x: 8.5
+                  y: 70
+                  z: 8.5
+                  yaw: 90
+                  pitch: -5
+                auth-world:
+                  name: auth
+                default-lobby:
+                  world: hub
+                  spawn:
+                    enabled: true
+                    world: hub
+                    x: 100
+                    y: 65
+                    z: 100
+                    yaw: 180
+                    pitch: 0
+                """, StandardCharsets.UTF_8);
 
         PluginSettings settings = new ConfigLoader().load(temp);
         assertThat(settings.language()).isEqualTo(LanguageCode.EN);
@@ -58,6 +80,10 @@ class ConfigLoaderTest {
         assertThat(settings.accountLimits().unlimited()).isTrue();
         assertThat(settings.database().sqliteFile()).isEqualTo("custom.db");
         assertThat(settings.loginSpawn().world()).isEqualTo("spawn");
+        assertThat(settings.authLobby().authLobby().world()).isEqualTo("auth");
+        assertThat(settings.authLobby().authWorld()).isEqualTo("auth");
+        assertThat(settings.authLobby().defaultLobbyWorld()).isEqualTo("hub");
+        assertThat(settings.authLobby().defaultLobbySpawn().x()).isEqualTo(100);
 
         Files.writeString(temp.resolve("config.yml"), "language: ro-ascii\n", StandardCharsets.UTF_8);
         PluginSettings reloaded = new ConfigLoader().load(temp);

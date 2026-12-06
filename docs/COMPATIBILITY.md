@@ -19,7 +19,7 @@ The Paper 26 JAR uses Java 21 bytecode because Gradle Shadow 8 cannot relocate c
 
 ## Automated tests
 
-`./gradlew test` runs the core suite (auth, hashing, IP limits, HMAC/replay, sessions, config, language packs, color parser) plus `paper-1.21:test` (`PaperApiPresenceTest`).
+`./gradlew test` runs the core suite (auth, hashing, IP limits, HMAC/replay, sessions, config, language packs, color parser, Auth Lobby destination resolver and YAML persistence) plus `paper-1.21:test` (`PaperApiPresenceTest`).
 
 ## Server smoke tests
 

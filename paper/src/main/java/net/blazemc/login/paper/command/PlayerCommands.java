@@ -95,6 +95,14 @@ public final class PlayerCommands implements CommandExecutor, TabCompleter {
                         return;
                     }
                     player.sendMessage(plugin.messages().component(messageKey(result.outcome()), Map.of()));
+                    if (result.authenticates()) {
+                        plugin.authLobby().sendToDefaultLobby(player, plugin.auth().pending(player.getUniqueId()));
+                    } else if (result.outcome() == AuthOutcome.LOGGED_OUT) {
+                        PendingPlayer current = plugin.auth().pending(player.getUniqueId());
+                        if (current != null) {
+                            plugin.authLobby().sendToAuthLobby(player, current);
+                        }
+                    }
                 }));
     }
 

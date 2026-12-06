@@ -28,5 +28,6 @@ class RestrictionAndPermissionTest {
         assertThat(PluginConstants.PERM_SESSION).isEqualTo("blazemclogin.session");
         assertThat(PluginConstants.PERM_BYPASS_IP).isEqualTo("blazemclogin.bypass.iplimit");
         assertThat(PluginConstants.PERM_BYPASS_LOGIN).isEqualTo("blazemclogin.bypass.login");
+        assertThat(PluginConstants.PERM_LOBBY).isEqualTo("blazemclogin.lobby");
     }
 }

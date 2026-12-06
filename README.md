@@ -6,20 +6,20 @@ BlazeMCLogin does **not** require LimboAuth or LimboAPI.
 
 | | |
 | --- | --- |
-| Plugin | BlazeMCLogin `1.0.0` |
-| Commands | `/login` `/register` `/logout` `/changepassword` `/bmlogin` (`/blazemclogin`) |
+| Plugin | BlazeMCLogin `1.1.0` |
+| Commands | `/login` `/register` `/logout` `/changepassword` `/bmlogin` (`/blazemclogin`, `/bml`) |
 | Languages | `ro` (default), `en`, `ro-ascii` |
 | Hashing | Argon2id |
 | Databases | SQLite (default), MySQL, MariaDB |
 
 ## Download
 
-Compiled JARs (branch `cursor/blazemclogin-complete-2200`):
+Compiled JARs (branch `cursor/auth-lobby-2200`):
 
-- Paper 1.21.x (Java 21 runtime): https://github.com/vladgaming166-prog/BlazeMCLogin/raw/cursor/blazemclogin-complete-2200/build-output/BlazeMCLogin-Paper-1.21.x.jar
-- Paper 26.x (Java 25 runtime): https://github.com/vladgaming166-prog/BlazeMCLogin/raw/cursor/blazemclogin-complete-2200/build-output/BlazeMCLogin-Paper-26.x.jar
-- Paper 1.20.4 family (Java 17+): https://github.com/vladgaming166-prog/BlazeMCLogin/raw/cursor/blazemclogin-complete-2200/build-output/BlazeMCLogin-Paper-Legacy.jar
-- Velocity bridge: https://github.com/vladgaming166-prog/BlazeMCLogin/raw/cursor/blazemclogin-complete-2200/build-output/BlazeMCLogin-Velocity-Bridge.jar
+- Paper 1.21.x (Java 21 runtime): https://github.com/vladgaming166-prog/BlazeMCLogin/raw/cursor/auth-lobby-2200/build-output/BlazeMCLogin-Paper-1.21.x.jar
+- Paper 26.x (Java 25 runtime): https://github.com/vladgaming166-prog/BlazeMCLogin/raw/cursor/auth-lobby-2200/build-output/BlazeMCLogin-Paper-26.x.jar
+- Paper 1.20.4 family (Java 17+): https://github.com/vladgaming166-prog/BlazeMCLogin/raw/cursor/auth-lobby-2200/build-output/BlazeMCLogin-Paper-Legacy.jar
+- Velocity bridge: https://github.com/vladgaming166-prog/BlazeMCLogin/raw/cursor/auth-lobby-2200/build-output/BlazeMCLogin-Velocity-Bridge.jar
 
 Use **one** Paper JAR that matches the backend. Install the Velocity bridge on the proxy together with BlazeMC Connection Detector.
 
@@ -73,11 +73,13 @@ Passwords are never tab-completed or logged.
 
 ## Admin commands
 
-`/bmlogin` or `/blazemclogin`:
+`/bmlogin`, `/blazemclogin`, or `/bml`:
 
-`reload` `status` `info <player>` `accounts <ip>` `unregister <player>` `resetpassword <player>` `lock <player>` `unlock <player>` `session <player>` `invalidate-session <player>` `backup` `migrate [path] [overwrite]` `language <ro|en|ro-ascii>`
+`reload` `status` `info <player>` `accounts <ip>` `unregister <player>` `resetpassword <player>` `lock <player>` `unlock <player>` `session <player>` `invalidate-session <player>` `backup` `migrate [path] [overwrite]` `language <ro|en|ro-ascii>` `setauthlobby` `setauthworld <world>` `setauthworldspawn` `setdefaultlobbyworld <world>`
 
-Permissions: `blazemclogin.admin`, `.reload`, `.info`, `.accounts`, `.unregister`, `.resetpassword`, `.lock`, `.session`, `.bypass.iplimit`, `.bypass.login`.
+Permissions: `blazemclogin.admin`, `.reload`, `.info`, `.accounts`, `.unregister`, `.resetpassword`, `.lock`, `.session`, `.lobby`, `.bypass.iplimit`, `.bypass.login`.
+
+Unauthenticated players are teleported to the Auth Lobby (`/bml setauthlobby`, optional Auth World). After `/login`, `/register`, or Premium auto-login they are teleported once to the Default Lobby.
 
 ## Security properties
 

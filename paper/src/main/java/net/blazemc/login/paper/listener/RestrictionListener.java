@@ -26,6 +26,8 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerPortalEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 
 public final class RestrictionListener implements Listener {
@@ -189,10 +191,50 @@ public final class RestrictionListener implements Listener {
         if (!blocked(event.getPlayer())) {
             return;
         }
-        if (event.getCause() == PlayerTeleportEvent.TeleportCause.PLUGIN
-                || event.getCause() == PlayerTeleportEvent.TeleportCause.UNKNOWN) {
+        PendingPlayer pending = plugin.auth().pending(event.getPlayer().getUniqueId());
+        if (pending != null && pending.consumePluginTeleportPermit()) {
             return;
         }
+        if (event.getCause() == PlayerTeleportEvent.TeleportCause.PLUGIN
+                || event.getCause() == PlayerTeleportEvent.TeleportCause.UNKNOWN) {
+            Location to = event.getTo();
+            if (to != null && to.getWorld() != null && plugin.authLobby().isAuthWorld(to.getWorld().getName())) {
+                return;
+            }
+        }
         event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onWorldChange(PlayerChangedWorldEvent event) {
+        Player player = event.getPlayer();
+        if (!blocked(player)) {
+            return;
+        }
+        String world = player.getWorld() == null ? "" : player.getWorld().getName();
+        if (plugin.authLobby().isAuthWorld(world)) {
+            return;
+        }
+        PendingPlayer pending = plugin.auth().pending(player.getUniqueId());
+        if (pending != null) {
+            plugin.getServer().getScheduler().runTask(plugin, () -> plugin.authLobby().sendToAuthLobby(player, pending));
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onRespawn(PlayerRespawnEvent event) {
+        if (!blocked(event.getPlayer())) {
+            return;
+        }
+        PendingPlayer pending = plugin.auth().pending(event.getPlayer().getUniqueId());
+        if (pending == null || pending.frozenWorld() == null) {
+            return;
+        }
+        var world = plugin.getServer().getWorld(pending.frozenWorld());
+        if (world == null) {
+            return;
+        }
+        event.setRespawnLocation(new Location(world, pending.frozenX(), pending.frozenY(), pending.frozenZ(),
+                pending.frozenYaw(), pending.frozenPitch()));
     }
 }

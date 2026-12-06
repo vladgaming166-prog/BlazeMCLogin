@@ -48,6 +48,7 @@ permissions:
       blazemclogin.backup: true
       blazemclogin.migrate: true
       blazemclogin.language: true
+      blazemclogin.lobby: true
   blazemclogin.reload:
     description: Reload plugin configuration
     default: op
@@ -77,6 +78,9 @@ permissions:
     default: op
   blazemclogin.language:
     description: Change the plugin language
+    default: op
+  blazemclogin.lobby:
+    description: Configure Auth Lobby and Default Lobby destinations
     default: op
   blazemclogin.bypass.iplimit:
     description: Bypass IP account limits

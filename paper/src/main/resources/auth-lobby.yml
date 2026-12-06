@@ -1,0 +1,33 @@
+# =============================================================================
+# BlazeMCLogin — Auth Lobby
+# Written by /bml setauthlobby, setauthworld, setauthworldspawn,
+# and setdefaultlobbyworld. Empty world names mean the feature is unused.
+# =============================================================================
+auth-lobby:
+  enabled: false
+  world: ''
+  x: 0.5
+  y: 80.0
+  z: 0.5
+  yaw: 0.0
+  pitch: 0.0
+auth-world:
+  name: ''
+  spawn:
+    enabled: false
+    world: ''
+    x: 0.5
+    y: 80.0
+    z: 0.5
+    yaw: 0.0
+    pitch: 0.0
+default-lobby:
+  world: ''
+  spawn:
+    enabled: false
+    world: ''
+    x: 0.5
+    y: 64.0
+    z: 0.5
+    yaw: 0.0
+    pitch: 0.0

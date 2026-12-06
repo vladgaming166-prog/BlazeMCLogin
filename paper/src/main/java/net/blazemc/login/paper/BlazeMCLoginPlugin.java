@@ -12,6 +12,8 @@ import java.util.Map;
 import java.util.logging.Level;
 import net.blazemc.login.PluginConstants;
 import net.blazemc.login.auth.AuthService;
+import net.blazemc.login.config.AuthLobbySettings;
+import net.blazemc.login.config.AuthLobbyYaml;
 import net.blazemc.login.config.ConfigLoader;
 import net.blazemc.login.config.PluginSettings;
 import net.blazemc.login.config.SecretYaml;
@@ -24,6 +26,7 @@ import net.blazemc.login.paper.command.PlayerCommands;
 import net.blazemc.login.paper.listener.JoinQuitListener;
 import net.blazemc.login.paper.listener.PremiumMessageListener;
 import net.blazemc.login.paper.listener.RestrictionListener;
+import net.blazemc.login.paper.lobby.AuthLobbyService;
 import net.blazemc.login.premium.PremiumVerifier;
 import net.blazemc.login.security.Argon2PasswordHasher;
 import net.blazemc.login.security.PasswordPolicy;
@@ -49,6 +52,7 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
     private IpHasher ipHasher;
     private BackupService backups;
     private AccountRepository accounts;
+    private AuthLobbyService authLobby;
 
     @Override
     public void onEnable() {
@@ -116,6 +120,7 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
         this.premiumSecret = PremiumVerifier.parseSecret(settings.premium().sharedSecretHex());
         this.premiumVerifier = new PremiumVerifier(Math.max(15, settings.premium().maxMessageAgeSeconds()) * 2000L);
         this.backups = new BackupService(database);
+        this.authLobby = new AuthLobbyService(this);
         if (workers != null) {
             workers.close();
         }
@@ -183,6 +188,24 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
         return accounts;
     }
 
+    public AuthLobbyService authLobby() {
+        if (authLobby == null) {
+            authLobby = new AuthLobbyService(this);
+        }
+        return authLobby;
+    }
+
+    public boolean saveAuthLobby(AuthLobbySettings lobby) {
+        try {
+            AuthLobbyYaml.save(getDataFolder().toPath(), lobby);
+            settings.setAuthLobby(lobby);
+            return true;
+        } catch (IOException ex) {
+            getLogger().log(Level.SEVERE, "Unable to write auth-lobby.yml", ex);
+            return false;
+        }
+    }
+
     private void bind(String name, Object executor) {
         PluginCommand command = getCommand(name);
         if (command == null) {
@@ -220,6 +243,7 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
         copyIfMissing("account-limits.yml");
         copyIfMissing("login-spawn.yml");
         copyIfMissing("login-restrictions.yml");
+        copyIfMissing("auth-lobby.yml");
         try {
             Files.createDirectories(data.resolve("lang"));
             Files.createDirectories(data.resolve("backups"));

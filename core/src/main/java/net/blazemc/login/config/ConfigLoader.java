@@ -15,7 +15,10 @@ public final class ConfigLoader {
         Map<String, Object> restrictions = YamlSupport.load(dataFolder.resolve("login-restrictions.yml"));
         Map<String, Object> database = YamlSupport.load(dataFolder.resolve("database.yml"));
         Map<String, Object> spawn = YamlSupport.load(dataFolder.resolve("login-spawn.yml"));
-        return fromMaps(general, security, premium, sessions, limits, restrictions, database, spawn);
+        AuthLobbySettings authLobby = AuthLobbyYaml.load(dataFolder);
+        PluginSettings loaded = fromMaps(general, security, premium, sessions, limits, restrictions, database, spawn);
+        loaded.setAuthLobby(authLobby);
+        return loaded;
     }
 
     public PluginSettings fromMaps(
@@ -141,6 +144,6 @@ public final class ConfigLoader {
                 (float) YamlSupport.decimal(spawn, "login-spawn.pitch", YamlSupport.decimal(spawn, "pitch", 0))
         );
         return new PluginSettings(generalSettings, securitySettings, premiumSettings, sessionSettings,
-                limitSettings, restrictionSettings, databaseSettings, spawnSettings);
+                limitSettings, restrictionSettings, databaseSettings, spawnSettings, AuthLobbySettings.defaults());
     }
 }
