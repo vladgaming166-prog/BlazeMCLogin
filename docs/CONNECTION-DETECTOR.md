@@ -47,6 +47,20 @@ Paper never authenticates silently if the packet is missing or invalid. Cracked 
 
 If `premium.auto-login.enabled` is `false` on Paper, even a valid Premium packet is ignored and the player must use a password.
 
+## UUID identity (Velocity bridge)
+
+Minecraft 1.20.2+ clients send a UUID in LoginStart. On an `online-mode = false` proxy, Velocity can forward **that client-declared UUID** if nothing forces a real session. Cracked launchers often send a new random UUID every connection, which looks like a brand-new player to Paper, LuckPerms, inventories, and claims.
+
+The BlazeMCLogin Velocity Bridge therefore:
+
+1. Looks up the username on Mojang. If it is a real Premium profile **and** the client did not declare the offline UUID, it calls `PreLoginEvent.forceOnlineMode()` for that connection only. Velocity then runs `hasJoined` and the GameProfile becomes the **Mojang UUID**.
+2. At `GameProfileRequestEvent` (last), it never invents a UUID:
+   - Online-mode session → keep the Mojang UUID. If another plugin left an offline UUID on an online session, restore the original/Mojang UUID.
+   - Offline session → keep Velocity's stable `OfflinePlayer:<name>` UUID. Random LoginStart UUIDs are discarded. A Mojang UUID already restored by Connection Detector is left untouched.
+3. HMAC packets to Paper use `Player.getUniqueId()` after that profile is fixed. Paper never calls `setPlayerProfile` and never writes a second accounts row when the same username already exists under another UUID.
+
+This does **not** change `velocity.toml` (`online-mode`, forwarding mode, or forwarding secret).
+
 ## What the bridge uses as proof
 
-`Player.isOnlineMode()` after Connection Detector has already forced a Mojang session. The bridge does not call Mojang itself and does not trust the connecting client.
+`Player.isOnlineMode()` after a Mojang session (Connection Detector and/or this bridge's `forceOnlineMode`). The HMAC packet is not itself a UUID rewrite. Cracked players still use `/register` and `/login`.

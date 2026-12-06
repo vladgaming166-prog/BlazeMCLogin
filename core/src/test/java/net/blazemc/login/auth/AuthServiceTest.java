@@ -117,6 +117,21 @@ class AuthServiceTest {
     }
 
     @Test
+    void usernameUuidConflictDoesNotCreateOrRewriteIdentity() {
+        PendingPlayer original = join("ConflictUser", "10.4.4.4");
+        assertThat(auth.register(original, "UniquePass9x", "UniquePass9x", false, now()).outcome()).isEqualTo(AuthOutcome.REGISTERED);
+        UUID stored = original.uuid();
+        auth.untrack(stored);
+        PendingPlayer impostor = joinSameNameDifferentUuid("ConflictUser", "10.4.4.5");
+        AuthResult joinResult = auth.handleJoin(impostor, false, now());
+        assertThat(joinResult.outcome()).isEqualTo(AuthOutcome.IDENTITY_CONFLICT);
+        assertThat(auth.login(impostor, "UniquePass9x", now()).outcome()).isEqualTo(AuthOutcome.IDENTITY_CONFLICT);
+        AccountRepository accounts = new AccountRepository(database);
+        assertThat(accounts.findByUsername("ConflictUser").orElseThrow().uuid()).isEqualTo(stored);
+        assertThat(accounts.findByUuid(impostor.uuid())).isEmpty();
+    }
+
+    @Test
     void premiumAutoLoginRequiresSignedIdentity() {
         PendingPlayer player = join("PremiumUser", "10.2.2.2");
         var verification = PremiumVerificationCodec.create(player.uuid(), "PremiumUser", true, "1.1.0");

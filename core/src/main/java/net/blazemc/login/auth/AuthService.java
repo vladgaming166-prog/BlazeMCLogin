@@ -75,8 +75,12 @@ public final class AuthService {
             player.markAuthenticated(AuthOutcome.BYPASS);
             return AuthResult.of(AuthOutcome.BYPASS);
         }
-        Optional<AccountRecord> existing = accounts.findByUuid(player.uuid())
-                .or(() -> accounts.findByUsername(player.username()));
+        Optional<AccountRecord> byUuid = accounts.findByUuid(player.uuid());
+        Optional<AccountRecord> byName = accounts.findByUsername(player.username());
+        if (byName.isPresent() && !byName.get().uuid().equals(player.uuid())) {
+            return AuthResult.of(AuthOutcome.IDENTITY_CONFLICT, byName.get());
+        }
+        Optional<AccountRecord> existing = byUuid.or(() -> byName);
         if (existing.isPresent()) {
             AccountRecord account = existing.get();
             if (account.status() == AccountStatus.LOCKED) {
@@ -103,8 +107,12 @@ public final class AuthService {
             return AuthResult.of(AuthOutcome.NOT_AUTHENTICATED);
         }
         player.markPremium(verification);
-        Optional<AccountRecord> existing = accounts.findByUuid(player.uuid())
-                .or(() -> accounts.findByUsername(player.username()));
+        Optional<AccountRecord> byUuid = accounts.findByUuid(player.uuid());
+        Optional<AccountRecord> byName = accounts.findByUsername(player.username());
+        if (byName.isPresent() && !byName.get().uuid().equals(player.uuid())) {
+            return AuthResult.of(AuthOutcome.IDENTITY_CONFLICT, byName.get());
+        }
+        Optional<AccountRecord> existing = byUuid.or(() -> byName);
         AccountRecord account;
         if (existing.isPresent()) {
             account = existing.get().withType(AccountType.PREMIUM, verification.uuid())
@@ -188,8 +196,12 @@ public final class AuthService {
         if (attempts.isLocked(key, now)) {
             return AuthResult.of(AuthOutcome.ACCOUNT_LOCKED);
         }
-        Optional<AccountRecord> existing = accounts.findByUuid(player.uuid())
-                .or(() -> accounts.findByUsername(player.username()));
+        Optional<AccountRecord> byUuid = accounts.findByUuid(player.uuid());
+        Optional<AccountRecord> byName = accounts.findByUsername(player.username());
+        if (byName.isPresent() && !byName.get().uuid().equals(player.uuid())) {
+            return AuthResult.of(AuthOutcome.IDENTITY_CONFLICT, byName.get());
+        }
+        Optional<AccountRecord> existing = byUuid.or(() -> byName);
         if (existing.isEmpty()) {
             return AuthResult.of(AuthOutcome.NOT_REGISTERED);
         }
