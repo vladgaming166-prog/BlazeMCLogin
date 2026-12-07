@@ -129,10 +129,51 @@ public final class SchemaMigrator {
                   reserved_at BIGINT NOT NULL,
                   status VARCHAR(16) NOT NULL
                 )
-                """.formatted(idType),
-                "CREATE INDEX IF NOT EXISTS idx_premium_reservations_uuid ON premium_username_reservations(premium_uuid)"
+                """.formatted(idType)
         )));
         return list;
+    }
+
+    public void ensurePremiumReservationTable() {
+        String idType = dialect.sqlite() ? "TEXT" : "CHAR(36)";
+        try (Connection connection = database.connection(); Statement statement = connection.createStatement()) {
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS premium_username_reservations (
+                      username_lower VARCHAR(16) PRIMARY KEY,
+                      premium_uuid %s NOT NULL,
+                      reserved_at BIGINT NOT NULL,
+                      status VARCHAR(16) NOT NULL
+                    )
+                    """.formatted(idType));
+            createIndexSafely(statement, "idx_premium_reservations_uuid",
+                    "premium_username_reservations", "premium_uuid");
+        } catch (SQLException ex) {
+            logger.log(Level.SEVERE, "Premium reservation table initialization failed", ex);
+            throw new IllegalStateException("premium reservation table initialization failed", ex);
+        }
+    }
+
+    private void createIndexSafely(Statement statement, String name, String table, String column) {
+        try {
+            statement.executeUpdate("CREATE INDEX IF NOT EXISTS " + name + " ON " + table + "(" + column + ")");
+        } catch (SQLException first) {
+            try {
+                statement.executeUpdate("CREATE INDEX " + name + " ON " + table + "(" + column + ")");
+            } catch (SQLException second) {
+                if (alreadyExists(first) || alreadyExists(second)) {
+                    return;
+                }
+                logger.log(Level.WARNING, "Optional index " + name + " was not created; authentication will continue", second);
+            }
+        }
+    }
+
+    private static boolean alreadyExists(SQLException ex) {
+        String message = ex.getMessage() == null ? "" : ex.getMessage().toLowerCase();
+        return message.contains("already exists")
+                || message.contains("duplicate")
+                || ex.getErrorCode() == 1061
+                || "42S11".equals(ex.getSQLState());
     }
 
     private record Migration(int version, String name, List<String> sql) {

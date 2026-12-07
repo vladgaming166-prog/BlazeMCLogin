@@ -32,7 +32,7 @@ import org.jetbrains.annotations.Nullable;
 public final class AdminCommand implements CommandExecutor, TabCompleter {
 
     public static final List<String> SUBS = List.of(
-            "help", "version", "debug", "premiumusers",
+            "help", "version", "debug", "readiness", "premiumusers",
             "reload", "status", "info", "accounts", "unregister", "resetpassword",
             "lock", "unlock", "session", "invalidate-session", "backup", "migrate", "language",
             "setauthlobby", "setauthworld", "setauthworldspawn", "setdefaultlobbyworld", "setdefaultlobbyspawn",
@@ -82,6 +82,7 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
             case "premiumauthlobby" -> premiumAuthLobby(sender, args);
             case "version" -> version(sender);
             case "debug" -> debug(sender, args);
+            case "readiness" -> readiness(sender);
             case "premiumusers" -> premiumUsers(sender);
             default -> sender.sendMessage(plugin.messages().component("admin.unknown", Map.of()));
         }
@@ -104,7 +105,7 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
             case "migrate" -> sender.hasPermission(PluginConstants.PERM_MIGRATE);
             case "setauthlobby", "setauthworld", "setauthworldspawn", "setdefaultlobbyworld", "setdefaultlobbyspawn"
                     -> sender.hasPermission(PluginConstants.PERM_LOBBY);
-            case "premiumusersautologin", "premiumauthlobby", "premiumusers", "help", "version"
+            case "premiumusersautologin", "premiumauthlobby", "premiumusers", "help", "version", "readiness"
                     -> sender.hasPermission(PluginConstants.PERM_ADMIN);
             case "debug" -> sender.hasPermission(PluginConstants.PERM_ADMIN) || sender.hasPermission(PluginConstants.PERM_DEBUG);
             default -> false;
@@ -404,6 +405,35 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
         debug.put("world", target == null || target.getWorld() == null ? "-" : target.getWorld().getName());
         debug.put("conn", pending == null ? "-" : pending.connectionId().toString());
         sender.sendMessage(plugin.messages().component("admin.debug", debug));
+    }
+
+    private void readiness(CommandSender sender) {
+        var state = plugin.readiness();
+        if (state == null) {
+            sender.sendMessage(plugin.messages().component("admin.readiness", Map.of(
+                    "core", "NONE",
+                    "database", "NONE",
+                    "auth", "NONE",
+                    "bridge", "NONE",
+                    "mandatory", "false",
+                    "finished", "false"
+            )));
+            return;
+        }
+        sender.sendMessage(plugin.messages().component("admin.readiness", Map.of(
+                "core", state.status(net.blazemc.login.auth.PluginReadiness.Component.CORE).name(),
+                "database", state.status(net.blazemc.login.auth.PluginReadiness.Component.DATABASE).name(),
+                "auth", state.status(net.blazemc.login.auth.PluginReadiness.Component.AUTH).name(),
+                "bridge", state.status(net.blazemc.login.auth.PluginReadiness.Component.PREMIUM_BRIDGE).name(),
+                "mandatory", String.valueOf(state.mandatoryReady()),
+                "finished", String.valueOf(state.initializationFinished())
+        )));
+        if (state.failedComponent() != null) {
+            sender.sendMessage(plugin.messages().component("admin.readiness-failed", Map.of(
+                    "component", state.failedComponent(),
+                    "detail", state.failedDetail() == null ? "" : state.failedDetail()
+            )));
+        }
     }
 
     private void premiumUsers(CommandSender sender) {

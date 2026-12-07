@@ -59,7 +59,9 @@ public final class DatabaseManager implements AutoCloseable {
             config.setDriverClassName("com.mysql.cj.jdbc.Driver");
         }
         this.dataSource = new HikariDataSource(config);
-        new SchemaMigrator(this, dialect, logger).migrate();
+        SchemaMigrator migrator = new SchemaMigrator(this, dialect, logger);
+        migrator.migrate();
+        migrator.ensurePremiumReservationTable();
     }
 
     public Connection connection() throws SQLException {

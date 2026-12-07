@@ -72,7 +72,7 @@ public final class PaperBrigadierBootstrap {
         worldSub(plugin, root, "setauthworld");
         worldSub(plugin, root, "setdefaultlobbyworld");
         for (String sub : List.of(
-                "help", "version", "premiumusers", "reload", "status", "accounts", "backup", "migrate",
+                "help", "version", "readiness", "premiumusers", "reload", "status", "accounts", "backup", "migrate",
                 "language", "setauthlobby", "setauthworldspawn", "setdefaultlobbyspawn")) {
             root.then(Commands.literal(sub).executes(ctx -> dispatch(plugin, ctx, sub)));
         }
