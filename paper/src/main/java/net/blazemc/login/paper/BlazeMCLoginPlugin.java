@@ -18,6 +18,7 @@ import net.blazemc.login.config.ConfigLoader;
 import net.blazemc.login.config.ConfigMigration;
 import net.blazemc.login.config.PluginSettings;
 import net.blazemc.login.config.SecretYaml;
+import net.blazemc.login.config.YamlKeyPatcher;
 import net.blazemc.login.ip.AccountLimitService;
 import net.blazemc.login.ip.IpHasher;
 import net.blazemc.login.message.MessageCatalog;
@@ -238,6 +239,19 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
         }
     }
 
+    public boolean savePremiumFlags(boolean autoLogin, boolean authLobbyFirst) {
+        Path config = getDataFolder().toPath().resolve("config.yml");
+        try {
+            YamlKeyPatcher.upsertSectionBoolean(config, "premium", "auto-login", autoLogin);
+            YamlKeyPatcher.upsertSectionBoolean(config, "premium", "auth-lobby-first", authLobbyFirst);
+            settings.setPremium(settings.premium().withAutoLoginEnabled(autoLogin).withAuthLobbyFirst(authLobbyFirst));
+            return true;
+        } catch (IOException ex) {
+            getLogger().log(Level.SEVERE, "Unable to write premium flags to config.yml", ex);
+            return false;
+        }
+    }
+
     public boolean saveAuthLobby(AuthLobbySettings lobby) {
         try {
             AuthLobbyYaml.save(getDataFolder().toPath(), lobby);
@@ -301,7 +315,7 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
         copyIfMissing("auth-lobby.yml");
         try {
             if (ConfigMigration.migrateConfigYml(data)) {
-                getLogger().info("Added new authentication reminder settings to config.yml without changing existing values.");
+                getLogger().info("Added new config.yml settings without changing existing values.");
             }
         } catch (IOException ex) {
             getLogger().log(Level.WARNING, "Unable to migrate config.yml", ex);

@@ -21,6 +21,31 @@ class ConfigMigrationTest {
         assertThat(yaml).contains("language: en");
         assertThat(yaml).contains("debug: true");
         assertThat(yaml).contains("interval-seconds: 5");
+        assertThat(yaml).contains("auto-login: true");
+        assertThat(yaml).contains("auth-lobby-first: true");
+        assertThat(ConfigMigration.migrateConfigYml(temp)).isFalse();
+    }
+
+    @Test
+    void seedsPremiumFlagsFromExistingPremiumYmlWithoutResettingAuth() throws Exception {
+        Files.writeString(temp.resolve("config.yml"), """
+                language: en
+                debug: true
+                auth:
+                  reminders:
+                    chat-enabled: true
+                    interval-seconds: 5
+                """, StandardCharsets.UTF_8);
+        Files.writeString(temp.resolve("premium.yml"), """
+                premium:
+                  auto-login:
+                    enabled: false
+                """, StandardCharsets.UTF_8);
+        assertThat(ConfigMigration.migrateConfigYml(temp)).isTrue();
+        String yaml = Files.readString(temp.resolve("config.yml"), StandardCharsets.UTF_8);
+        assertThat(yaml).contains("interval-seconds: 5");
+        assertThat(yaml).contains("auto-login: false");
+        assertThat(yaml).contains("auth-lobby-first: true");
         assertThat(ConfigMigration.migrateConfigYml(temp)).isFalse();
     }
 

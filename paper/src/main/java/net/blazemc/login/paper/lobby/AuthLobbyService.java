@@ -84,14 +84,32 @@ public final class AuthLobbyService {
     }
 
     public void sendToDefaultLobby(Player player, PendingPlayer pending) {
+        sendToDefaultLobby(player, pending, 0);
+    }
+
+    public void sendToDefaultLobby(Player player, PendingPlayer pending, int delayTicks) {
         if (player == null || pending == null || !player.isOnline() || !pending.authenticated()) {
             return;
         }
         if (!pending.markPostAuthTeleported()) {
             return;
         }
+        Runnable send = () -> dispatchDefaultLobby(player, pending);
+        if (delayTicks <= 0) {
+            send.run();
+            return;
+        }
+        plugin.getServer().getScheduler().runTaskLater(plugin, send, delayTicks);
+    }
+
+    private void dispatchDefaultLobby(Player player, PendingPlayer pending) {
+        if (player == null || pending == null || !player.isOnline() || !pending.authenticated()) {
+            return;
+        }
         AuthDestination destination = AuthLobbyResolver.postAuth(plugin.settings().authLobby());
         if (!destination.present()) {
+            plugin.getLogger().warning("Default Lobby spawn is not configured. Authenticated player "
+                    + player.getName() + " will not be moved to a lobby world.");
             if (pending.sentToAuthLobby()) {
                 teleport(player, pending, fallbackAfterAuth(pending), false, 0);
             }

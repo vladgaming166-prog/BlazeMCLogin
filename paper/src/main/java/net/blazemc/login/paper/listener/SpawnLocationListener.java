@@ -1,6 +1,7 @@
 package net.blazemc.login.paper.listener;
 
 import net.blazemc.login.paper.BlazeMCLoginPlugin;
+import net.blazemc.login.paper.auth.PremiumJoinPolicy;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -27,6 +28,11 @@ public final class SpawnLocationListener implements Listener {
         Location original = event.getSpawnLocation();
         if (original != null) {
             plugin.authLobby().rememberOriginalSpawn(player, original);
+        }
+        if (!PremiumJoinPolicy.rewriteSpawnToAuthLobby(plugin, player)) {
+            plugin.debug("Skipping Auth Lobby first spawn for likely premium identity "
+                    + player.getName() + " (premium.auth-lobby-first=false)");
+            return;
         }
         Location auth = plugin.authLobby().resolveAuthLobbyLocation();
         if (auth == null) {

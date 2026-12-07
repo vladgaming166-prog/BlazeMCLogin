@@ -53,4 +53,12 @@ class PendingPlayerLobbyTest {
         assertThat(pending.waitingForPremiumVerdict()).isFalse();
         assertThat(pending.state()).isEqualTo(AuthState.AUTHENTICATED);
     }
+
+    @Test
+    void passwordlessRegisteredAccountIsUnregisteredForPrompts() {
+        PendingPlayer pending = new PendingPlayer(UUID.randomUUID(), "Alex", "hash", "10.0.0.2", 1L);
+        pending.markAccount(true);
+        pending.markPasswordlessAccount(true);
+        assertThat(pending.state()).isEqualTo(AuthState.UNREGISTERED);
+    }
 }

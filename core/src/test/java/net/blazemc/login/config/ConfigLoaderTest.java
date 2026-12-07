@@ -76,6 +76,7 @@ class ConfigLoaderTest {
         assertThat(settings.security().maxLoginAttempts()).isEqualTo(7);
         assertThat(settings.security().minimumPasswordLength()).isEqualTo(10);
         assertThat(settings.premium().autoLoginEnabled()).isFalse();
+        assertThat(settings.premium().authLobbyFirst()).isTrue();
         assertThat(settings.sessions().enabled()).isFalse();
         assertThat(settings.accountLimits().unlimited()).isTrue();
         assertThat(settings.database().sqliteFile()).isEqualTo("custom.db");
@@ -111,5 +112,15 @@ class ConfigLoaderTest {
         Files.writeString(temp.resolve("config.yml"), "language: ro-ascii\n", StandardCharsets.UTF_8);
         PluginSettings reloaded = new ConfigLoader().load(temp);
         assertThat(reloaded.language()).isEqualTo(LanguageCode.RO_ASCII);
+
+        Files.writeString(temp.resolve("config.yml"), """
+                language: en
+                premium:
+                  auto-login: true
+                  auth-lobby-first: false
+                """, StandardCharsets.UTF_8);
+        PluginSettings overlay = new ConfigLoader().load(temp);
+        assertThat(overlay.premium().autoLoginEnabled()).isTrue();
+        assertThat(overlay.premium().authLobbyFirst()).isFalse();
     }
 }

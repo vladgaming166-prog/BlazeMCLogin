@@ -10,6 +10,7 @@ import net.blazemc.login.config.AccountLimitSettings;
 import net.blazemc.login.ip.IpAddressNormalizer;
 import net.blazemc.login.paper.BlazeMCLoginPlugin;
 import net.blazemc.login.paper.PaperPlayers;
+import net.blazemc.login.paper.auth.PremiumJoinPolicy;
 import net.blazemc.login.paper.lobby.AuthLobbyService;
 import net.blazemc.login.premium.PlayerIdentities;
 import org.bukkit.Location;
@@ -127,12 +128,19 @@ public final class JoinQuitListener implements Listener {
         }
         if (result.authenticates() || pending.authenticated()) {
             pending.markWaitingForPremiumVerdict(false);
+            if (pending.authSource() == AuthOutcome.PREMIUM_AUTO_LOGIN) {
+                finishPremiumAutoLogin(player, pending);
+                return;
+            }
             plugin.prompts().onAuthenticated(player);
             plugin.authLobby().sendToDefaultLobby(player, pending);
             return;
         }
-        plugin.authLobby().sendToAuthLobby(player, pending);
-        if (shouldWaitForPremium(player)) {
+        boolean waitForPremium = PremiumJoinPolicy.shouldWaitForBridge(plugin, player);
+        if (!waitForPremium || plugin.settings().premium().authLobbyFirst()) {
+            plugin.authLobby().sendToAuthLobby(player, pending);
+        }
+        if (waitForPremium) {
             if (!pending.markPromptWaitScheduled()) {
                 return;
             }
@@ -149,6 +157,7 @@ public final class JoinQuitListener implements Listener {
                         + " paperUuid=" + player.getUniqueId()
                         + " state=" + pending.state()
                         + " registered=" + pending.registeredAccount());
+                plugin.authLobby().sendToAuthLobby(player, pending);
                 plugin.prompts().showImmediate(player, pending);
             }, Math.max(1L, wait / 50L));
             return;
@@ -156,11 +165,13 @@ public final class JoinQuitListener implements Listener {
         plugin.prompts().showImmediate(player, pending);
     }
 
-    private boolean shouldWaitForPremium(Player player) {
-        if (!plugin.settings().premium().autoLoginEnabled() || !plugin.settings().premium().bridgeEnabled()) {
-            return false;
+    private void finishPremiumAutoLogin(Player player, PendingPlayer pending) {
+        if (pending.postAuthTeleported()) {
+            return;
         }
-        return !PlayerIdentities.matchesOfflineUuid(player.getUniqueId(), player.getName());
+        plugin.prompts().onAuthenticated(player);
+        plugin.prompts().showPremiumSuccess(player);
+        plugin.authLobby().sendToDefaultLobby(player, pending, PremiumJoinPolicy.premiumLobbyDelayTicks(plugin));
     }
 
     private void logIdentity(Player player, PendingPlayer pending, AuthResult result) {

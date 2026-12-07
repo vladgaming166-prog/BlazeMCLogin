@@ -37,12 +37,38 @@ public final class ConfigMigration {
             return false;
         }
         String yaml = Files.readString(file, StandardCharsets.UTF_8);
-        if (containsAuthSection(yaml)) {
-            return false;
+        boolean changed = false;
+        if (!containsAuthSection(yaml)) {
+            yaml = yaml.stripTrailing() + AUTH_PROMPT_BLOCK;
+            changed = true;
         }
-        String updated = yaml.stripTrailing() + AUTH_PROMPT_BLOCK;
-        Files.writeString(file, updated, StandardCharsets.UTF_8);
-        return true;
+        if (!containsPremiumAutoLogin(yaml)) {
+            boolean autoLogin = true;
+            boolean authLobbyFirst = true;
+            Path premiumFile = dataFolder.resolve("premium.yml");
+            if (Files.exists(premiumFile)) {
+                var premium = YamlSupport.load(premiumFile);
+                autoLogin = YamlSupport.bool(premium, "premium.auto-login.enabled",
+                        YamlSupport.bool(premium, "auto-login.enabled", true));
+                authLobbyFirst = YamlSupport.bool(premium, "premium.auth-lobby-first",
+                        YamlSupport.bool(premium, "auth-lobby-first", true));
+            }
+            yaml = yaml.stripTrailing() + """
+
+                    # =============================================================================
+                    # Premium auto-login (HMAC verification from the existing Velocity Bridge)
+                    # Toggle live with /bml premiumusersautologin and /bml premiumauthlobby
+                    # =============================================================================
+                    premium:
+                      auto-login: %s
+                      auth-lobby-first: %s
+                    """.formatted(autoLogin, authLobbyFirst);
+            changed = true;
+        }
+        if (changed) {
+            Files.writeString(file, yaml, StandardCharsets.UTF_8);
+        }
+        return changed;
     }
 
     static boolean containsAuthSection(String yaml) {
@@ -56,6 +82,31 @@ public final class ConfigMigration {
                 continue;
             }
             if (trimmed.equals("auth:") || trimmed.startsWith("auth:")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean containsPremiumAutoLogin(String yaml) {
+        if (yaml == null || yaml.isBlank()) {
+            return false;
+        }
+        String[] lines = yaml.split("\\R");
+        boolean inPremium = false;
+        for (String line : lines) {
+            String trimmed = line.strip();
+            if (trimmed.startsWith("#") || trimmed.isEmpty()) {
+                continue;
+            }
+            if (!line.startsWith(" ") && !line.startsWith("\t") && trimmed.startsWith("premium:")) {
+                inPremium = true;
+                continue;
+            }
+            if (inPremium && !line.startsWith(" ") && !line.startsWith("\t") && trimmed.contains(":")) {
+                inPremium = false;
+            }
+            if (inPremium && (trimmed.equals("auto-login:") || trimmed.startsWith("auto-login:"))) {
                 return true;
             }
         }

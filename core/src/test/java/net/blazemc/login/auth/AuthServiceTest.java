@@ -80,7 +80,7 @@ class AuthServiceTest {
         assertThat(player.authenticated()).isFalse();
         assertThat(auth.login(player, "UniquePass9x", now()).outcome()).isEqualTo(AuthOutcome.LOGGED_IN);
         PendingPlayer other = joinSameNameDifferentUuid("Steve", "10.0.0.2");
-        assertThat(auth.register(other, "UniquePass9x", "UniquePass9x", false, now()).outcome()).isEqualTo(AuthOutcome.ALREADY_REGISTERED);
+        assertThat(auth.register(other, "UniquePass9x", "UniquePass9x", false, now()).outcome()).isEqualTo(AuthOutcome.IDENTITY_CONFLICT);
     }
 
     @Test
@@ -140,6 +140,76 @@ class AuthServiceTest {
         PendingPlayer other = join("CrackedUser", "10.2.2.3");
         var mismatched = PremiumVerificationCodec.create(UUID.randomUUID(), "CrackedUser", true, "1.1.0");
         assertThat(auth.applyPremium(other, mismatched, now()).authenticates()).isFalse();
+    }
+
+    @Test
+    void passwordlessPremiumDoesNotEnterLoginRegisterLoop() {
+        PendingPlayer player = join("PremiumUser", "10.2.2.2");
+        var verification = PremiumVerificationCodec.create(player.uuid(), "PremiumUser", true, "1.1.0");
+        assertThat(auth.applyPremium(player, verification, now()).outcome()).isEqualTo(AuthOutcome.PREMIUM_AUTO_LOGIN);
+        player.clearAuth();
+        assertThat(auth.login(player, "anything", now()).outcome()).isEqualTo(AuthOutcome.PREMIUM_AUTO_LOGIN);
+        assertThat(player.authenticated()).isTrue();
+        assertThat(auth.login(player, "anything", now()).outcome()).isNotEqualTo(AuthOutcome.NOT_REGISTERED);
+        assertThat(auth.accounts().findByUuid(player.uuid()).orElseThrow().uuid()).isEqualTo(player.uuid());
+    }
+
+    @Test
+    void passwordlessPremiumWithoutLiveVerificationIsNotToldToRegisterAsCracked() {
+        PendingPlayer player = join("PremiumPass", "10.2.2.4");
+        var verification = PremiumVerificationCodec.create(player.uuid(), "PremiumPass", true, "1.1.0");
+        auth.applyPremium(player, verification, now());
+        UUID uuid = player.uuid();
+        String ip = player.ipHash();
+        auth.untrack(uuid);
+        PendingPlayer reconnect = auth.trackJoin(uuid, "PremiumPass", ip, "10.2.2.4", now());
+        assertThat(auth.handleJoin(reconnect, false, now()).outcome()).isEqualTo(AuthOutcome.NOT_AUTHENTICATED);
+        assertThat(auth.login(reconnect, "anything", now()).outcome()).isEqualTo(AuthOutcome.PREMIUM_PASSWORDLESS);
+        assertThat(auth.register(reconnect, "UniquePass9x", "UniquePass9x", false, now()).outcome()).isEqualTo(AuthOutcome.REGISTERED);
+        assertThat(auth.accounts().findByUuid(uuid).orElseThrow().hasPassword()).isTrue();
+        assertThat(auth.accounts().findByUuid(uuid).orElseThrow().uuid()).isEqualTo(uuid);
+    }
+
+    @Test
+    void verifiedPremiumWithConflictingCrackedUsernameDoesNotRewrite() {
+        PendingPlayer cracked = join("SameName", "10.4.4.4");
+        assertThat(auth.register(cracked, "UniquePass9x", "UniquePass9x", false, now()).outcome()).isEqualTo(AuthOutcome.REGISTERED);
+        UUID stored = cracked.uuid();
+        String storedHash = auth.accounts().findByUuid(stored).orElseThrow().passwordHash();
+        auth.untrack(stored);
+        PendingPlayer premium = joinSameNameDifferentUuid("SameName", "10.4.4.6");
+        var verification = PremiumVerificationCodec.create(premium.uuid(), "SameName", true, "1.1.0");
+        AuthResult result = auth.applyPremium(premium, verification, now());
+        assertThat(result.outcome()).isEqualTo(AuthOutcome.PREMIUM_AUTO_LOGIN);
+        assertThat(premium.authenticated()).isTrue();
+        assertThat(auth.accounts().findByUsername("SameName").orElseThrow().uuid()).isEqualTo(stored);
+        assertThat(auth.accounts().findByUsername("SameName").orElseThrow().passwordHash()).isEqualTo(storedHash);
+        assertThat(auth.accounts().findByUuid(premium.uuid())).isEmpty();
+    }
+
+    @Test
+    void autoLoginDisabledDoesNotAuthenticatePremium() {
+        settings.setPremium(settings.premium().withAutoLoginEnabled(false));
+        PendingPlayer player = join("NoAuto", "10.9.9.9");
+        var verification = PremiumVerificationCodec.create(player.uuid(), "NoAuto", true, "1.1.0");
+        assertThat(auth.applyPremium(player, verification, now()).authenticates()).isFalse();
+        assertThat(player.authenticated()).isFalse();
+        assertThat(auth.accounts().findByUuid(player.uuid())).isEmpty();
+    }
+
+    @Test
+    void passwordlessPremiumSessionIsNotRestoredWithoutVerification() {
+        PendingPlayer player = join("PremiumUser2", "10.2.2.8");
+        var verification = PremiumVerificationCodec.create(player.uuid(), "PremiumUser2", true, "1.1.0");
+        auth.applyPremium(player, verification, now());
+        UUID uuid = player.uuid();
+        String ip = player.ipHash();
+        auth.untrack(uuid);
+        PendingPlayer reconnect = auth.trackJoin(uuid, "PremiumUser2", ip, "10.2.2.8", now());
+        assertThat(auth.handleJoin(reconnect, false, now()).outcome()).isEqualTo(AuthOutcome.NOT_AUTHENTICATED);
+        assertThat(reconnect.authenticated()).isFalse();
+        assertThat(reconnect.passwordlessAccount()).isTrue();
+        assertThat(auth.accounts().findByUuid(uuid).orElseThrow().uuid()).isEqualTo(uuid);
     }
 
     @Test

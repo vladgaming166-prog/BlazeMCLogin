@@ -55,9 +55,32 @@ public final class AuthPromptService {
         if (pending.waitingForPremiumVerdict()) {
             return;
         }
+        if (pending.premiumVerified() && plugin.settings().premium().autoLoginEnabled()) {
+            return;
+        }
         sendChat(player, pending, true);
         sendActionBar(player, pending);
         sendTitle(player, pending, true);
+    }
+
+    public void showPremiumSuccess(Player player) {
+        if (player == null || !player.isOnline()) {
+            return;
+        }
+        if (plugin.settings().premium().successMessage()) {
+            player.sendMessage(plugin.messages().component("premium.auto-login", Map.of()));
+        }
+        PromptSettings prompts = plugin.settings().prompts();
+        Title.Times times = Title.Times.times(
+                Duration.ofMillis(prompts.titleFadeInTicks() * 50L),
+                Duration.ofMillis(prompts.titleStayTicks() * 50L),
+                Duration.ofMillis(prompts.titleFadeOutTicks() * 50L)
+        );
+        player.showTitle(Title.title(
+                plugin.messages().colored("premium.title", Map.of()),
+                plugin.messages().colored("premium.subtitle", Map.of()),
+                times
+        ));
     }
 
     public void onAuthenticated(Player player) {
@@ -89,6 +112,9 @@ public final class AuthPromptService {
                 continue;
             }
             if (pending.waitingForPremiumVerdict()) {
+                continue;
+            }
+            if (pending.premiumVerified() && plugin.settings().premium().autoLoginEnabled()) {
                 continue;
             }
             if (!pending.accountKnown() && now - pending.joinedAt() < UNKNOWN_PROMPT_AFTER_MILLIS) {

@@ -1,11 +1,12 @@
 package net.blazemc.login.paper.listener;
 
-import java.util.Map;
 import java.util.logging.Level;
 import net.blazemc.login.PluginConstants;
 import net.blazemc.login.auth.AuthResult;
 import net.blazemc.login.auth.PendingPlayer;
+import net.blazemc.login.auth.AuthOutcome;
 import net.blazemc.login.paper.BlazeMCLoginPlugin;
+import net.blazemc.login.paper.auth.PremiumJoinPolicy;
 import net.blazemc.login.premium.PremiumVerifier;
 import net.blazemc.login.premium.VerificationOutcome;
 import org.bukkit.entity.Player;
@@ -56,6 +57,7 @@ public final class PremiumMessageListener implements PluginMessageListener {
                             return;
                         }
                         current.markWaitingForPremiumVerdict(false);
+                        plugin.authLobby().sendToAuthLobby(player, current);
                         plugin.prompts().showImmediate(player, current);
                     });
                 }
@@ -110,18 +112,25 @@ public final class PremiumMessageListener implements PluginMessageListener {
                 + " paperUuid=" + player.getUniqueId()
                 + " outcome=" + auth.outcome()
                 + " state=" + (pending == null ? "none" : pending.state()));
+        if (auth.outcome() == AuthOutcome.PREMIUM_AUTO_LOGIN && auth.account() == null) {
+            plugin.getLogger().severe("[identity] verified premium username matches a stored account with a different UUID; "
+                    + "session authenticated in-memory without modifying or migrating the stored record player="
+                    + player.getName() + " paperUuid=" + player.getUniqueId());
+        }
         if (!auth.authenticates()) {
             if (pending != null && !pending.authenticated()) {
+                plugin.authLobby().sendToAuthLobby(player, pending);
                 plugin.prompts().showImmediate(player, pending);
             }
             return;
         }
-        if (plugin.settings().premium().successMessage()) {
-            player.sendMessage(plugin.messages().component("premium.auto-login", Map.of()));
+        if (pending != null && pending.postAuthTeleported()) {
+            return;
         }
         plugin.prompts().onAuthenticated(player);
+        plugin.prompts().showPremiumSuccess(player);
         if (pending != null) {
-            plugin.authLobby().sendToDefaultLobby(player, pending);
+            plugin.authLobby().sendToDefaultLobby(player, pending, PremiumJoinPolicy.premiumLobbyDelayTicks(plugin));
         }
     }
 }
