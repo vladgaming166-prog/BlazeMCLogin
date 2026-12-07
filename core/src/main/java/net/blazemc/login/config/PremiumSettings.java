@@ -36,4 +36,31 @@ public record PremiumSettings(
                 enabled
         );
     }
+
+    /**
+     * Overlay {@code config.yml} premium flags. A boolean {@code auto-login}
+     * is the enabled switch. A nested mapping keeps {@code enabled} and
+     * {@code success-message} (boolean, not the lang string).
+     */
+    public PremiumSettings overlayConfig(java.util.Map<String, Object> general) {
+        Object node = YamlSupport.value(general, "premium.auto-login", null);
+        boolean enabled = autoLoginEnabled;
+        if (node instanceof Boolean flag) {
+            enabled = flag;
+        } else if (node instanceof java.util.Map<?, ?>) {
+            enabled = YamlSupport.bool(general, "premium.auto-login.enabled", autoLoginEnabled);
+        }
+        return new PremiumSettings(
+                enabled,
+                YamlSupport.bool(general, "premium.auto-login.success-message", successMessage),
+                YamlSupport.bool(general, "premium.auto-login.require-verified-identity", requireVerifiedIdentity),
+                YamlSupport.bool(general, "premium.auto-login.bypass-password", bypassPassword),
+                bridgeEnabled,
+                channel,
+                maxMessageAgeSeconds,
+                waitForBridgeMillis,
+                sharedSecretHex,
+                YamlSupport.bool(general, "premium.auth-lobby-first", authLobbyFirst)
+        );
+    }
 }

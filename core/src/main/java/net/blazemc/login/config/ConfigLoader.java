@@ -1,12 +1,31 @@
 package net.blazemc.login.config;
 
+import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import net.blazemc.login.model.LanguageCode;
 
 public final class ConfigLoader {
 
+    public record Loaded(PluginSettings settings, List<String> repairs) {
+    }
+
     public PluginSettings load(Path dataFolder) {
+        return loadPrepared(dataFolder).settings();
+    }
+
+    /**
+     * Repair and SnakeYAML-validate every configuration file, then load
+     * settings. Must run before DATABASE or AUTH initialize.
+     */
+    public Loaded loadPrepared(Path dataFolder) {
+        List<String> repairs;
+        try {
+            repairs = ConfigValidator.repairAndValidate(dataFolder);
+        } catch (IOException ex) {
+            throw new IllegalStateException("Unable to read configuration YAML", ex);
+        }
         Map<String, Object> general = YamlSupport.load(dataFolder.resolve("config.yml"));
         Map<String, Object> security = YamlSupport.load(dataFolder.resolve("security.yml"));
         Map<String, Object> premium = YamlSupport.load(dataFolder.resolve("premium.yml"));
@@ -29,10 +48,8 @@ public final class ConfigLoader {
         PluginSettings loaded = fromMaps(general, security, premium, sessions, limits, restrictions, database, spawn);
         loaded.setAuthLobby(authLobby);
         loaded.setPrompts(prompts);
-        boolean autoLogin = YamlSupport.bool(general, "premium.auto-login", loaded.premium().autoLoginEnabled());
-        boolean authLobbyFirst = YamlSupport.bool(general, "premium.auth-lobby-first", loaded.premium().authLobbyFirst());
-        loaded.setPremium(loaded.premium().withAutoLoginEnabled(autoLogin).withAuthLobbyFirst(authLobbyFirst));
-        return loaded;
+        loaded.setPremium(loaded.premium().overlayConfig(general));
+        return new Loaded(loaded, List.copyOf(repairs));
     }
 
     public PluginSettings fromMaps(

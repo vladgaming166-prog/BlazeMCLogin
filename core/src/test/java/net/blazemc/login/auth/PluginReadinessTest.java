@@ -72,6 +72,21 @@ class PluginReadinessTest {
     }
 
     @Test
+    void yamlFailureKeepsFilenameLineAndColumnOnOneDiagnosticLine() {
+        PluginReadiness readiness = new PluginReadiness();
+        readiness.markFailed(
+                PluginReadiness.Component.CORE,
+                "Invalid YAML in config.yml at line 32, column 20: mapping values are not allowed here\nin 'reader', line 32"
+        );
+        readiness.finishInitialization();
+        assertThat(readiness.failedDetail())
+                .startsWith("Invalid YAML in config.yml at line 32, column 20")
+                .doesNotContain("\n");
+        assertThat(readiness.diagnostic()).doesNotContain("\n");
+        assertThat(readiness.failClosedRejectReason()).isEqualTo("core-failed");
+    }
+
+    @Test
     void authFailureWithReadyDatabaseIsAuthFailed() {
         PluginReadiness readiness = new PluginReadiness();
         readiness.markReady(PluginReadiness.Component.CORE);
