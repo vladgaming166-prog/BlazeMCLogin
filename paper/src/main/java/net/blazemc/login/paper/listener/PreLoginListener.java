@@ -47,21 +47,32 @@ public final class PreLoginListener implements Listener {
                 + " autoLogin=" + plugin.settings().premium().autoLoginEnabled()
                 + " authLobbyFirst=" + plugin.settings().premium().authLobbyFirst());
         if (plugin.auth() == null || plugin.database() == null || !plugin.database().isOpen()) {
-            plugin.getLogger().severe("[auth] prelogin fail-closed database unavailable name=" + name);
+            plugin.getLogger().severe("[auth] prelogin fail-closed database not open name=" + name
+                    + " auth=" + (plugin.auth() == null ? "null" : "present")
+                    + " database=" + (plugin.database() == null ? "null" : "present")
+                    + " open=" + (plugin.database() != null && plugin.database().isOpen()));
             event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER,
                     ColorParser.parse("&cAuthentication is temporarily unavailable. Try again later."));
             return;
         }
+        Optional<PremiumReservationRecord> reserved = Optional.empty();
         try {
-            Optional<PremiumReservationRecord> reserved = plugin.auth().reservationByUsername(name);
-            if (reserved.isPresent() && !reserved.get().premiumUuid().equals(uuid)) {
-                plugin.getLogger().info("[auth] reserved-username kick name=" + name
-                        + " paperUuid=" + uuid
-                        + " reservedUuid=" + reserved.get().premiumUuid());
-                event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER,
-                        ColorParser.parse(PluginConstants.PREMIUM_USERNAME_KICK));
-                return;
-            }
+            reserved = plugin.auth().reservationByUsername(name);
+        } catch (RuntimeException ex) {
+            plugin.getLogger().log(Level.SEVERE, "[auth] premium reservation lookup failed name=" + name
+                    + " paperUuid=" + uuid
+                    + " continuing with account identification original="
+                    + net.blazemc.login.storage.JdbcExceptionFormatter.format(ex), ex);
+        }
+        if (reserved.isPresent() && !reserved.get().premiumUuid().equals(uuid)) {
+            plugin.getLogger().info("[auth] reserved-username kick name=" + name
+                    + " paperUuid=" + uuid
+                    + " reservedUuid=" + reserved.get().premiumUuid());
+            event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER,
+                    ColorParser.parse(PluginConstants.PREMIUM_USERNAME_KICK));
+            return;
+        }
+        try {
             String ip = address == null ? "0.0.0.0" : IpAddressNormalizer.normalize(address.getHostAddress());
             String ipHash = plugin.ipHasher().hashNormalized(ip);
             plugin.auth().untrack(uuid);
@@ -80,7 +91,9 @@ public final class PreLoginListener implements Listener {
                         plugin.messages().component("kick.locked", java.util.Map.of()));
             }
         } catch (RuntimeException ex) {
-            plugin.getLogger().log(Level.SEVERE, "[auth] prelogin fail-closed name=" + name + " paperUuid=" + uuid, ex);
+            plugin.getLogger().log(Level.SEVERE, "[auth] prelogin account identification failed name=" + name
+                    + " paperUuid=" + uuid
+                    + " original=" + net.blazemc.login.storage.JdbcExceptionFormatter.format(ex), ex);
             event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER,
                     ColorParser.parse("&cAuthentication is temporarily unavailable. Try again later."));
             plugin.auth().untrack(uuid);

@@ -145,19 +145,22 @@ public final class PluginReadiness {
     }
 
     /**
-     * Player-facing fail-closed reason. DATABASE STARTING is not a confirmed
-     * outage; only FAILED/UNAVAILABLE map to the database-unavailable kick.
+     * Exact fail-closed reason after the kick decision. Player text may stay
+     * generic; console and last-init.log must name the component.
      */
     public String failClosedRejectReason() {
-        Status database = status(Component.DATABASE);
-        if (database == Status.FAILED || database == Status.UNAVAILABLE) {
-            return "database-unavailable";
-        }
         if (!initializationFinished()) {
             return "startup-timeout";
         }
-        if (database != Status.READY) {
-            return database == Status.STARTING ? "plugin-not-ready" : "database-unavailable";
+        if (status(Component.CORE) != Status.READY) {
+            return "core-failed";
+        }
+        Status database = status(Component.DATABASE);
+        if (database == Status.FAILED || database == Status.UNAVAILABLE || database != Status.READY) {
+            return "database-unavailable";
+        }
+        if (status(Component.AUTH) != Status.READY) {
+            return "auth-failed";
         }
         return "plugin-not-ready";
     }
