@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.error.YAMLException;
 
 public final class YamlSupport {
 
@@ -22,14 +23,17 @@ public final class YamlSupport {
         if (!Files.exists(path)) {
             return new LinkedHashMap<>();
         }
+        String name = path.getFileName() == null ? path.toString() : path.getFileName().toString();
+        Path parent = path.getParent();
+        if (parent != null && "lang".equals(parent.getFileName() == null ? "" : parent.getFileName().toString())) {
+            name = "lang/" + name;
+        }
         try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
-            Object loaded = new Yaml().load(reader);
-            if (loaded instanceof Map<?, ?> map) {
-                return (Map<String, Object>) map;
-            }
-            return new LinkedHashMap<>();
+            return asMap(new Yaml().load(reader));
+        } catch (YAMLException ex) {
+            throw YamlSyntaxException.from(name, ex);
         } catch (IOException ex) {
-            throw new IllegalStateException("Unable to read " + path, ex);
+            throw new IllegalStateException("Unable to read " + name, ex);
         }
     }
 
@@ -39,14 +43,29 @@ public final class YamlSupport {
             if (in == null) {
                 return new LinkedHashMap<>();
             }
-            Object loaded = new Yaml().load(in);
-            if (loaded instanceof Map<?, ?> map) {
-                return (Map<String, Object>) map;
-            }
-            return new LinkedHashMap<>();
+            return asMap(new Yaml().load(in));
+        } catch (YAMLException ex) {
+            throw YamlSyntaxException.from(name, ex);
         } catch (IOException ex) {
             throw new IllegalStateException("Unable to read resource " + name, ex);
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    public static Map<String, Object> loadString(String yaml, String sourceName) {
+        try {
+            return asMap(new Yaml().load(yaml == null ? "" : yaml));
+        } catch (YAMLException ex) {
+            throw YamlSyntaxException.from(sourceName == null ? "unknown.yml" : sourceName, ex);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> asMap(Object loaded) {
+        if (loaded instanceof Map<?, ?> map) {
+            return (Map<String, Object>) map;
+        }
+        return new LinkedHashMap<>();
     }
 
     public static Object value(Map<String, Object> root, String path, Object fallback) {

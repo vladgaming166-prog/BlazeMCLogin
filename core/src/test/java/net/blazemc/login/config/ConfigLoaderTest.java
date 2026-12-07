@@ -122,5 +122,21 @@ class ConfigLoaderTest {
         PluginSettings overlay = new ConfigLoader().load(temp);
         assertThat(overlay.premium().autoLoginEnabled()).isTrue();
         assertThat(overlay.premium().authLobbyFirst()).isFalse();
+
+        Files.writeString(temp.resolve("config.yml"), """
+                language: en
+                premium:
+                  auto-login: true
+                    success-message: true
+                    require-verified-identity: true
+                    bypass-password: true
+                  auth-lobby-first: false
+                """, StandardCharsets.UTF_8);
+        PluginSettings repaired = new ConfigLoader().load(temp);
+        assertThat(repaired.premium().autoLoginEnabled()).isTrue();
+        assertThat(repaired.premium().successMessage()).isTrue();
+        assertThat(repaired.premium().requireVerifiedIdentity()).isTrue();
+        assertThat(repaired.premium().bypassPassword()).isTrue();
+        assertThat(repaired.premium().authLobbyFirst()).isFalse();
     }
 }

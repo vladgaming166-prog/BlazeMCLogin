@@ -58,10 +58,17 @@ public final class PluginReadiness {
 
     public synchronized void markFailed(Component component, String reason) {
         statuses.put(component, Status.FAILED);
-        String detail = reason == null ? "" : reason;
+        String detail = oneLine(reason);
         details.put(component, detail);
         this.failedComponent = component.name();
         this.failedDetail = detail;
+    }
+
+    static String oneLine(String reason) {
+        if (reason == null || reason.isBlank()) {
+            return "";
+        }
+        return reason.replace('\r', ' ').replace('\n', ' ').replaceAll(" +", " ").trim();
     }
 
     public synchronized void finishInitialization() {

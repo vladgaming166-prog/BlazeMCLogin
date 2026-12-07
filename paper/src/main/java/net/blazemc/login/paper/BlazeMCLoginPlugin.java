@@ -18,9 +18,11 @@ import net.blazemc.login.config.AuthLobbySettings;
 import net.blazemc.login.config.AuthLobbyYaml;
 import net.blazemc.login.config.ConfigLoader;
 import net.blazemc.login.config.ConfigMigration;
+import net.blazemc.login.config.ConfigValidator;
 import net.blazemc.login.config.PluginSettings;
 import net.blazemc.login.config.SecretYaml;
 import net.blazemc.login.config.YamlKeyPatcher;
+import net.blazemc.login.config.YamlSyntaxException;
 import net.blazemc.login.ip.AccountLimitService;
 import net.blazemc.login.ip.IpHasher;
 import net.blazemc.login.message.MessageCatalog;
@@ -157,7 +159,11 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
     public void reloadRuntime(boolean keepDatabase) {
         Path data = getDataFolder().toPath();
         ensureSecrets(data);
-        this.settings = new ConfigLoader().load(data);
+        ConfigLoader.Loaded loaded = new ConfigLoader().loadPrepared(data);
+        this.settings = loaded.settings();
+        for (String note : loaded.repairs()) {
+            getLogger().warning("[config] " + note);
+        }
         this.messages = new MessageCatalog();
         this.messages.load(data, settings.language(), getClass().getClassLoader());
         readiness.markReady(PluginReadiness.Component.CORE);
@@ -503,13 +509,6 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
         copyIfMissing("login-restrictions.yml");
         copyIfMissing("auth-lobby.yml");
         try {
-            if (ConfigMigration.migrateConfigYml(data)) {
-                getLogger().info("Added new config.yml settings without changing existing values.");
-            }
-        } catch (IOException ex) {
-            getLogger().log(Level.WARNING, "Unable to migrate config.yml", ex);
-        }
-        try {
             Files.createDirectories(data.resolve("lang"));
             Files.createDirectories(data.resolve("backups"));
             Files.createDirectories(data.resolve("database"));
@@ -525,6 +524,20 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
             }
         } catch (IOException ex) {
             throw new IllegalStateException("Unable to create plugin directories", ex);
+        }
+        try {
+            List<String> repairs = ConfigValidator.repairAndValidate(data);
+            for (String note : repairs) {
+                getLogger().warning("[config] " + note);
+            }
+            if (ConfigMigration.migrateConfigYml(data)) {
+                getLogger().info("Added new config.yml settings without changing existing values.");
+                ConfigValidator.validate(data);
+            }
+        } catch (YamlSyntaxException ex) {
+            throw ex;
+        } catch (IOException ex) {
+            getLogger().log(Level.WARNING, "Unable to migrate config.yml", ex);
         }
     }
 
