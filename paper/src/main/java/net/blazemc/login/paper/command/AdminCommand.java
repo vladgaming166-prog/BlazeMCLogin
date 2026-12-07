@@ -23,6 +23,7 @@ import org.bukkit.Location;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.PluginCommand;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
@@ -30,7 +31,8 @@ import org.jetbrains.annotations.Nullable;
 
 public final class AdminCommand implements CommandExecutor, TabCompleter {
 
-    private static final List<String> SUBS = List.of(
+    public static final List<String> SUBS = List.of(
+            "help", "version", "debug", "premiumusers",
             "reload", "status", "info", "accounts", "unregister", "resetpassword",
             "lock", "unlock", "session", "invalidate-session", "backup", "migrate", "language",
             "setauthlobby", "setauthworld", "setauthworldspawn", "setdefaultlobbyworld", "setdefaultlobbyspawn",
@@ -45,9 +47,8 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
 
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String[] args) {
-        if (args.length == 0) {
-            sender.sendMessage(plugin.messages().component("admin.help-header", Map.of()));
-            sender.sendMessage(plugin.messages().component("admin.usage", Map.of()));
+        if (args.length == 0 || "help".equalsIgnoreCase(args[0])) {
+            help(sender);
             return true;
         }
         String sub = args[0].toLowerCase(Locale.ROOT);
@@ -79,6 +80,9 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
             case "setdefaultlobbyspawn" -> setDefaultLobbySpawn(sender);
             case "premiumusersautologin" -> premiumUsersAutoLogin(sender, args);
             case "premiumauthlobby" -> premiumAuthLobby(sender, args);
+            case "version" -> version(sender);
+            case "debug" -> debug(sender, args);
+            case "premiumusers" -> premiumUsers(sender);
             default -> sender.sendMessage(plugin.messages().component("admin.unknown", Map.of()));
         }
         return true;
@@ -100,7 +104,9 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
             case "migrate" -> sender.hasPermission(PluginConstants.PERM_MIGRATE);
             case "setauthlobby", "setauthworld", "setauthworldspawn", "setdefaultlobbyworld", "setdefaultlobbyspawn"
                     -> sender.hasPermission(PluginConstants.PERM_LOBBY);
-            case "premiumusersautologin", "premiumauthlobby" -> sender.hasPermission(PluginConstants.PERM_ADMIN);
+            case "premiumusersautologin", "premiumauthlobby", "premiumusers", "help", "version"
+                    -> sender.hasPermission(PluginConstants.PERM_ADMIN);
+            case "debug" -> sender.hasPermission(PluginConstants.PERM_ADMIN) || sender.hasPermission(PluginConstants.PERM_DEBUG);
             default -> false;
         };
     }
@@ -330,7 +336,7 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
         }
         if (args.length == 2) {
             String sub = args[0].toLowerCase(Locale.ROOT);
-            if (List.of("info", "unregister", "resetpassword", "lock", "unlock", "session", "invalidate-session").contains(sub)) {
+            if (List.of("info", "unregister", "resetpassword", "lock", "unlock", "session", "invalidate-session", "debug").contains(sub)) {
                 return filter(onlineNames(), args[1]);
             }
             if ("language".equals(sub)) {
@@ -347,6 +353,74 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
             }
         }
         return List.of();
+    }
+
+    public boolean execute(CommandSender sender, String[] args) {
+        PluginCommand command = plugin.getCommand("bmlogin");
+        if (command == null) {
+            help(sender);
+            return true;
+        }
+        return onCommand(sender, command, "bml", args == null ? new String[0] : args);
+    }
+
+    private void help(CommandSender sender) {
+        sender.sendMessage(plugin.messages().component("admin.help-header", Map.of(
+                "version", PluginConstants.VERSION,
+                "build", PluginConstants.BUILD_ID
+        )));
+        sender.sendMessage(plugin.messages().component("admin.help-body", Map.of()));
+    }
+
+    private void version(CommandSender sender) {
+        sender.sendMessage(plugin.messages().component("admin.version", Map.of(
+                "version", PluginConstants.VERSION,
+                "build", PluginConstants.BUILD_ID
+        )));
+    }
+
+    private void debug(CommandSender sender, String[] args) {
+        if (args.length < 2) {
+            sender.sendMessage(plugin.messages().component("admin.debug-usage", Map.of()));
+            return;
+        }
+        Player target = plugin.getServer().getPlayerExact(args[1]);
+        Optional<AccountRecord> account = plugin.auth().find(args[1]);
+        if (target == null && account.isEmpty()) {
+            sender.sendMessage(plugin.messages().component("error.player-not-found", Map.of()));
+            return;
+        }
+        var pending = target == null ? null : plugin.auth().pending(target.getUniqueId());
+        Map<String, String> debug = new java.util.LinkedHashMap<>();
+        debug.put("name", target == null ? account.map(AccountRecord::username).orElse(args[1]) : target.getName());
+        debug.put("uuid", target == null ? account.map(a -> a.uuid().toString()).orElse("-") : target.getUniqueId().toString());
+        debug.put("state", pending == null ? "none" : pending.state().name());
+        debug.put("authed", pending != null && pending.authenticated() ? "yes" : "no");
+        debug.put("premium", pending != null && pending.premiumVerified() ? "yes" : "no");
+        debug.put("restricted", pending == null || pending.restricted() ? "yes" : "no");
+        debug.put("auto-login", String.valueOf(plugin.settings().premium().autoLoginEnabled()));
+        debug.put("auth-lobby-first", String.valueOf(plugin.settings().premium().authLobbyFirst()));
+        debug.put("identified", pending != null && pending.identifyCompleted() ? "yes" : "no");
+        debug.put("world", target == null || target.getWorld() == null ? "-" : target.getWorld().getName());
+        debug.put("conn", pending == null ? "-" : pending.connectionId().toString());
+        sender.sendMessage(plugin.messages().component("admin.debug", debug));
+    }
+
+    private void premiumUsers(CommandSender sender) {
+        var list = plugin.auth().listPremiumReservations();
+        sender.sendMessage(plugin.messages().component("admin.premium-users-header", Map.of(
+                "count", String.valueOf(list.size())
+        )));
+        if (list.isEmpty()) {
+            sender.sendMessage(plugin.messages().component("admin.premium-users-empty", Map.of()));
+            return;
+        }
+        for (var row : list) {
+            sender.sendMessage(plugin.messages().component("admin.premium-users-line", Map.of(
+                    "name", row.usernameLower(),
+                    "uuid", row.premiumUuid().toString()
+            )));
+        }
     }
 
     private void premiumUsersAutoLogin(CommandSender sender, String[] args) {

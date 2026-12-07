@@ -44,7 +44,8 @@ class PendingPlayerLobbyTest {
     @Test
     void unknownUntilAccountLookupAndPremiumWaitClearsOnAuth() {
         PendingPlayer pending = new PendingPlayer(UUID.randomUUID(), "Alex", "hash", "10.0.0.2", 1L);
-        assertThat(pending.state()).isEqualTo(AuthState.UNKNOWN);
+        assertThat(pending.state()).isEqualTo(AuthState.INITIALIZING);
+        pending.transitionTo(AuthState.IDENTIFYING);
         pending.markWaitingForPremiumVerdict(true);
         assertThat(pending.waitingForPremiumVerdict()).isTrue();
         assertThat(pending.markPromptWaitScheduled()).isTrue();

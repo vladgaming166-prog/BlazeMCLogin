@@ -1,5 +1,6 @@
 package net.blazemc.login.auth;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,6 +17,8 @@ import net.blazemc.login.security.RateLimiter;
 import net.blazemc.login.session.SessionService;
 import net.blazemc.login.storage.AccountRecord;
 import net.blazemc.login.storage.AccountRepository;
+import net.blazemc.login.storage.PremiumReservationRecord;
+import net.blazemc.login.storage.PremiumReservationRepository;
 import net.blazemc.login.storage.SessionRecord;
 
 public final class AuthService {
@@ -28,6 +31,7 @@ public final class AuthService {
     private final PluginSettings settings;
     private final RateLimiter rateLimiter;
     private final LoginAttemptTracker attempts;
+    private final PremiumReservationRepository reservations;
     private final ConcurrentHashMap<UUID, PendingPlayer> online = new ConcurrentHashMap<>();
 
     public AuthService(
@@ -38,12 +42,25 @@ public final class AuthService {
             SessionService sessions,
             PluginSettings settings
     ) {
+        this(accounts, hasher, policy, limits, sessions, settings, null);
+    }
+
+    public AuthService(
+            AccountRepository accounts,
+            PasswordHasher hasher,
+            PasswordPolicy policy,
+            AccountLimitService limits,
+            SessionService sessions,
+            PluginSettings settings,
+            PremiumReservationRepository reservations
+    ) {
         this.accounts = accounts;
         this.hasher = hasher;
         this.policy = policy;
         this.limits = limits;
         this.sessions = sessions;
         this.settings = settings;
+        this.reservations = reservations;
         this.rateLimiter = new RateLimiter(settings.security().attemptsPerMinute());
         this.attempts = new LoginAttemptTracker(
                 settings.security().maxLoginAttempts(),
@@ -70,7 +87,26 @@ public final class AuthService {
         return pending != null && pending.authenticated();
     }
 
+    public Optional<PremiumReservationRecord> reservationByUsername(String username) {
+        if (reservations == null) {
+            return Optional.empty();
+        }
+        return reservations.findByUsername(username);
+    }
+
+    public List<PremiumReservationRecord> listPremiumReservations() {
+        if (reservations == null) {
+            return List.of();
+        }
+        return reservations.listAll();
+    }
+
+    public PremiumReservationRepository reservations() {
+        return reservations;
+    }
+
     public AuthResult handleJoin(PendingPlayer player, boolean bypassLogin, long now) {
+        player.transition(AuthState.INITIALIZING, AuthState.IDENTIFYING);
         if (bypassLogin) {
             player.markAuthenticated(AuthOutcome.BYPASS);
             return AuthResult.of(AuthOutcome.BYPASS);
@@ -78,12 +114,14 @@ public final class AuthService {
         Optional<AccountRecord> byUuid = accounts.findByUuid(player.uuid());
         Optional<AccountRecord> byName = accounts.findByUsername(player.username());
         if (byName.isPresent() && !byName.get().uuid().equals(player.uuid())) {
-            player.markAccount(true);
+            player.markPasswordlessAccount(!byName.get().hasPassword());
+            player.markLookupComplete();
+            player.transitionTo(AuthState.IDENTIFYING);
             return AuthResult.of(AuthOutcome.IDENTITY_CONFLICT, byName.get());
         }
         Optional<AccountRecord> existing = byUuid.or(() -> byName);
-        player.markAccount(existing.isPresent());
         player.markPasswordlessAccount(existing.isPresent() && !existing.get().hasPassword());
+        player.markAccount(existing.isPresent());
         if (existing.isPresent()) {
             AccountRecord account = existing.get();
             if (account.status() == AccountStatus.LOCKED) {
@@ -100,16 +138,17 @@ public final class AuthService {
     }
 
     public AuthResult applyPremium(PendingPlayer player, PremiumVerification verification, long now) {
+        if (!verification.premium()) {
+            return AuthResult.of(AuthOutcome.VERIFICATION_FAILED);
+        }
+        if (!verification.uuid().equals(player.uuid())) {
+            return AuthResult.of(AuthOutcome.VERIFICATION_FAILED);
+        }
+        player.markPremium(verification);
+        reserveVerifiedPremium(player.username(), verification.uuid(), now);
         if (!settings.premium().autoLoginEnabled()) {
             return AuthResult.of(AuthOutcome.NOT_AUTHENTICATED);
         }
-        if (!verification.premium()) {
-            return AuthResult.of(AuthOutcome.NOT_AUTHENTICATED);
-        }
-        if (!verification.uuid().equals(player.uuid())) {
-            return AuthResult.of(AuthOutcome.NOT_AUTHENTICATED);
-        }
-        player.markPremium(verification);
         Optional<AccountRecord> byUuid = accounts.findByUuid(player.uuid());
         Optional<AccountRecord> byName = accounts.findByUsername(player.username());
         if (byName.isPresent() && !byName.get().uuid().equals(player.uuid())) {
@@ -154,6 +193,13 @@ public final class AuthService {
     public AuthResult register(PendingPlayer player, String password, String confirm, boolean bypassIp, long now) {
         if (player.authenticated()) {
             return AuthResult.of(AuthOutcome.ALREADY_AUTHENTICATED);
+        }
+        if (commandBusy(player)) {
+            return AuthResult.of(AuthOutcome.BUSY);
+        }
+        Optional<PremiumReservationRecord> reserved = reservationByUsername(player.username());
+        if (reserved.isPresent() && !reserved.get().premiumUuid().equals(player.uuid())) {
+            return AuthResult.of(AuthOutcome.RESERVED_USERNAME);
         }
         Optional<AccountRecord> byUuid = accounts.findByUuid(player.uuid());
         Optional<AccountRecord> byName = accounts.findByUsername(player.username());
@@ -216,6 +262,9 @@ public final class AuthService {
     public AuthResult login(PendingPlayer player, String password, long now) {
         if (player.authenticated()) {
             return AuthResult.of(AuthOutcome.ALREADY_AUTHENTICATED);
+        }
+        if (commandBusy(player)) {
+            return AuthResult.of(AuthOutcome.BUSY);
         }
         String key = key(player);
         if (settings.security().rateLimitEnabled() && !rateLimiter.allow(key, now)) {
@@ -356,12 +405,28 @@ public final class AuthService {
         return accounts;
     }
 
+    private void reserveVerifiedPremium(String username, UUID premiumUuid, long now) {
+        if (reservations == null || username == null || premiumUuid == null) {
+            return;
+        }
+        reservations.reserveVerified(username, premiumUuid, now);
+    }
+
     public SessionService sessions() {
         return sessions;
     }
 
     public PluginSettings settings() {
         return settings;
+    }
+
+    private boolean commandBusy(PendingPlayer player) {
+        if (player.waitingForPremiumVerdict()
+                || player.state() == AuthState.INITIALIZING
+                || player.state() == AuthState.PREMIUM_VERIFIED) {
+            return true;
+        }
+        return player.state() == AuthState.IDENTIFYING && !player.identifyCompleted();
     }
 
     private String key(PendingPlayer player) {

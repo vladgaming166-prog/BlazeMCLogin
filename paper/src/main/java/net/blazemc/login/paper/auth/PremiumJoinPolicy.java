@@ -24,13 +24,17 @@ public final class PremiumJoinPolicy {
     }
 
     public static boolean rewriteSpawnToAuthLobby(BlazeMCLoginPlugin plugin, Player player) {
+        return player != null && rewriteSpawnToAuthLobby(plugin, player.getUniqueId(), player.getName());
+    }
+
+    public static boolean rewriteSpawnToAuthLobby(BlazeMCLoginPlugin plugin, java.util.UUID uuid, String name) {
         if (!plugin.settings().premium().autoLoginEnabled()) {
             return true;
         }
         if (plugin.settings().premium().authLobbyFirst()) {
             return true;
         }
-        return !likelyPremiumIdentity(player);
+        return PlayerIdentities.matchesOfflineUuid(uuid, name);
     }
 
     public static int premiumLobbyDelayTicks(BlazeMCLoginPlugin plugin) {

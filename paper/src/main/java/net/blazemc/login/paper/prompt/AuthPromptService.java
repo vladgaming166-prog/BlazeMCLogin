@@ -55,7 +55,7 @@ public final class AuthPromptService {
         if (pending.waitingForPremiumVerdict()) {
             return;
         }
-        if (pending.premiumVerified() && plugin.settings().premium().autoLoginEnabled()) {
+        if (!pending.state().promptsLogin() && !pending.state().promptsRegister()) {
             return;
         }
         sendChat(player, pending, true);
@@ -111,10 +111,13 @@ public final class AuthPromptService {
             if (pending == null || pending.authenticated()) {
                 continue;
             }
-            if (pending.waitingForPremiumVerdict()) {
+            if (pending.waitingForPremiumVerdict() || pending.state() == AuthState.PREMIUM_VERIFIED) {
                 continue;
             }
-            if (pending.premiumVerified() && plugin.settings().premium().autoLoginEnabled()) {
+            if (!pending.state().promptsLogin() && !pending.state().promptsRegister()
+                    && pending.state() != AuthState.INITIALIZING
+                    && pending.state() != AuthState.IDENTIFYING
+                    && pending.state() != AuthState.FAILED) {
                 continue;
             }
             if (!pending.accountKnown() && now - pending.joinedAt() < UNKNOWN_PROMPT_AFTER_MILLIS) {

@@ -23,7 +23,7 @@ public record RestrictionSettings(
         return new RestrictionSettings(
                 true, true, true, true, true, true, false,
                 true, true, true, true,
-                List.of("/login", "/register", "/l", "/reg", "/log")
+                List.of("/login", "/register", "/l", "/reg", "/log", "/bml", "/bmlogin", "/blazemclogin")
         );
     }
 

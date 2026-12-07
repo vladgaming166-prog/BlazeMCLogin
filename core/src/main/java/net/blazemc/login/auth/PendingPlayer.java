@@ -1,6 +1,7 @@
 package net.blazemc.login.auth;
 
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import net.blazemc.login.premium.PremiumVerification;
 
 public final class PendingPlayer {
@@ -10,6 +11,9 @@ public final class PendingPlayer {
     private final String ipHash;
     private final String normalizedIp;
     private final long joinedAt;
+    private final UUID connectionId;
+    private final AtomicInteger generation = new AtomicInteger(1);
+    private volatile AuthState state = AuthState.INITIALIZING;
     private volatile boolean authenticated;
     private volatile boolean premiumVerified;
     private volatile AuthOutcome authSource;
@@ -35,13 +39,20 @@ public final class PendingPlayer {
     private volatile boolean waitingForPremiumVerdict;
     private volatile boolean promptWaitScheduled;
     private volatile boolean passwordlessAccount;
+    private volatile boolean identifyCompleted;
+    private volatile boolean commandInFlight;
 
     public PendingPlayer(UUID uuid, String username, String ipHash, String normalizedIp, long joinedAt) {
+        this(uuid, username, ipHash, normalizedIp, joinedAt, UUID.randomUUID());
+    }
+
+    public PendingPlayer(UUID uuid, String username, String ipHash, String normalizedIp, long joinedAt, UUID connectionId) {
         this.uuid = uuid;
         this.username = username;
         this.ipHash = ipHash;
         this.normalizedIp = normalizedIp;
         this.joinedAt = joinedAt;
+        this.connectionId = connectionId == null ? UUID.randomUUID() : connectionId;
     }
 
     public UUID uuid() {
@@ -64,8 +75,24 @@ public final class PendingPlayer {
         return joinedAt;
     }
 
+    public UUID connectionId() {
+        return connectionId;
+    }
+
+    public int generation() {
+        return generation.get();
+    }
+
+    public boolean isCurrentGeneration(int expected) {
+        return generation.get() == expected;
+    }
+
     public boolean authenticated() {
-        return authenticated;
+        return state == AuthState.AUTHENTICATED || authenticated;
+    }
+
+    public boolean restricted() {
+        return state.restricted();
     }
 
     public boolean premiumVerified() {
@@ -80,15 +107,47 @@ public final class PendingPlayer {
         return premium;
     }
 
+    public synchronized boolean transitionTo(AuthState next) {
+        if (next == null || !state.canTransitionTo(next)) {
+            return false;
+        }
+        this.state = next;
+        this.authenticated = next == AuthState.AUTHENTICATED;
+        if (next == AuthState.AUTHENTICATED || next == AuthState.FAILED || next == AuthState.UNREGISTERED
+                || next == AuthState.REGISTERED_NOT_AUTHENTICATED) {
+            this.waitingForPremiumVerdict = false;
+        }
+        return true;
+    }
+
+    public synchronized boolean transition(AuthState expected, AuthState next) {
+        if (state != expected) {
+            return false;
+        }
+        return transitionTo(next);
+    }
+
     public void markAuthenticated(AuthOutcome source) {
-        this.authenticated = true;
         this.authSource = source;
+        if (!transitionTo(AuthState.AUTHENTICATED) && state != AuthState.AUTHENTICATED) {
+            return;
+        }
+        this.authenticated = true;
         this.waitingForPremiumVerdict = false;
     }
 
     public void markPremium(PremiumVerification verification) {
         this.premiumVerified = true;
         this.premium = verification;
+        if (state == AuthState.IDENTIFYING || state == AuthState.INITIALIZING
+                || state == AuthState.UNREGISTERED || state == AuthState.REGISTERED_NOT_AUTHENTICATED) {
+            transitionTo(AuthState.PREMIUM_VERIFIED);
+        }
+    }
+
+    public void markFailed() {
+        transitionTo(AuthState.FAILED);
+        this.waitingForPremiumVerdict = false;
     }
 
     public void clearAuth() {
@@ -97,6 +156,11 @@ public final class PendingPlayer {
         this.postAuthTeleported = false;
         this.waitingForPremiumVerdict = false;
         this.promptWaitScheduled = false;
+        if (passwordlessAccount || !registeredAccount) {
+            transitionTo(AuthState.UNREGISTERED);
+        } else {
+            transitionTo(AuthState.REGISTERED_NOT_AUTHENTICATED);
+        }
     }
 
     public void freezeAt(String world, double x, double y, double z, float yaw, float pitch) {
@@ -208,6 +272,16 @@ public final class PendingPlayer {
     public void markAccount(boolean registered) {
         this.accountKnown = true;
         this.registeredAccount = registered;
+        this.identifyCompleted = true;
+        if (authenticated || state == AuthState.AUTHENTICATED || state == AuthState.FAILED
+                || state == AuthState.PREMIUM_VERIFIED) {
+            return;
+        }
+        if (registered && !passwordlessAccount) {
+            transitionTo(AuthState.REGISTERED_NOT_AUTHENTICATED);
+        } else {
+            transitionTo(AuthState.UNREGISTERED);
+        }
     }
 
     public boolean accountKnown() {
@@ -218,8 +292,20 @@ public final class PendingPlayer {
         return registeredAccount;
     }
 
+    public boolean identifyCompleted() {
+        return identifyCompleted;
+    }
+
+    public void markLookupComplete() {
+        this.identifyCompleted = true;
+        this.accountKnown = true;
+    }
+
     public void markPasswordlessAccount(boolean passwordless) {
         this.passwordlessAccount = passwordless;
+        if (passwordless && state == AuthState.REGISTERED_NOT_AUTHENTICATED) {
+            transitionTo(AuthState.UNREGISTERED);
+        }
     }
 
     public boolean passwordlessAccount() {
@@ -245,23 +331,28 @@ public final class PendingPlayer {
         return true;
     }
 
+    public boolean tryBeginCommand() {
+        synchronized (this) {
+            if (commandInFlight) {
+                return false;
+            }
+            commandInFlight = true;
+            return true;
+        }
+    }
+
+    public void endCommand() {
+        commandInFlight = false;
+    }
+
     public AuthState state() {
-        if (authenticated && premiumVerified) {
-            return AuthState.PREMIUM_VERIFIED;
-        }
-        if (authenticated) {
-            return AuthState.AUTHENTICATED;
-        }
-        if (accountKnown && registeredAccount && !passwordlessAccount) {
-            return AuthState.REGISTERED_NOT_AUTHENTICATED;
-        }
-        if (accountKnown) {
-            return AuthState.UNREGISTERED;
-        }
-        return AuthState.UNKNOWN;
+        return state;
     }
 
     public boolean timedOut(long now, int timeoutSeconds) {
-        return !authenticated && now - joinedAt >= timeoutSeconds * 1000L;
+        if (timeoutSeconds <= 0 || authenticated()) {
+            return false;
+        }
+        return now - joinedAt >= timeoutSeconds * 1000L;
     }
 }

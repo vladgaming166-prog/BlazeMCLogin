@@ -10,7 +10,7 @@ class RestrictionAndPermissionTest {
     @Test
     void allowedCommandsNormalizePluginPrefixAndSlash() {
         RestrictionSettings settings = RestrictionSettings.defaults();
-        assertThat(settings.allowedCommandRoots()).contains("login", "register", "l", "reg");
+        assertThat(settings.allowedCommandRoots()).contains("login", "register", "l", "reg", "bml", "bmlogin", "blazemclogin");
         assertThat(RestrictionSettings.normalizeCommand("/minecraft:login extra")).isEqualTo("login");
         assertThat(RestrictionSettings.normalizeCommand("REGISTER")).isEqualTo("register");
         assertThat(settings.allowedCommandRoots()).doesNotContain("op", "gamemode");
@@ -29,5 +29,6 @@ class RestrictionAndPermissionTest {
         assertThat(PluginConstants.PERM_BYPASS_IP).isEqualTo("blazemclogin.bypass.iplimit");
         assertThat(PluginConstants.PERM_BYPASS_LOGIN).isEqualTo("blazemclogin.bypass.login");
         assertThat(PluginConstants.PERM_LOBBY).isEqualTo("blazemclogin.lobby");
+        assertThat(PluginConstants.PERM_DEBUG).isEqualTo("blazemclogin.debug");
     }
 }

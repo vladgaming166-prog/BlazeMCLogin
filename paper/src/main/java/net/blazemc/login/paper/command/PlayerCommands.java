@@ -35,13 +35,8 @@ public final class PlayerCommands implements CommandExecutor, TabCompleter {
         }
         PendingPlayer pending = plugin.auth().pending(player.getUniqueId());
         if (pending == null) {
-            pending = plugin.auth().trackJoin(
-                    player.getUniqueId(),
-                    player.getName(),
-                    plugin.ipHasher().hashNormalized(PaperPlayers.normalizedIp(player)),
-                    PaperPlayers.normalizedIp(player),
-                    System.currentTimeMillis()
-            );
+            player.sendMessage(plugin.messages().component("auth.please-wait", Map.of()));
+            return true;
         }
         String name = command.getName().toLowerCase();
         if (("login".equals(name) || "register".equals(name)) && duplicateCommand(player.getUniqueId())) {
@@ -93,8 +88,16 @@ public final class PlayerCommands implements CommandExecutor, TabCompleter {
     }
 
     private void runAsync(Player player, java.util.function.Supplier<AuthResult> task) {
+        PendingPlayer pending = plugin.auth().pending(player.getUniqueId());
+        if (pending != null && !pending.tryBeginCommand()) {
+            player.sendMessage(plugin.messages().component("auth.please-wait", Map.of()));
+            return;
+        }
         CompletableFuture.supplyAsync(task, plugin.workers().hashing())
                 .whenComplete((result, error) -> plugin.getServer().getScheduler().runTask(plugin, () -> {
+                    if (pending != null) {
+                        pending.endCommand();
+                    }
                     if (error != null) {
                         plugin.getLogger().warning("Authentication command failed");
                         player.sendMessage(plugin.messages().component("error.database", Map.of()));
@@ -139,6 +142,9 @@ public final class PlayerCommands implements CommandExecutor, TabCompleter {
             case DATABASE_ERROR -> "error.database";
             case IDENTITY_CONFLICT -> "error.identity-conflict";
             case PREMIUM_PASSWORDLESS -> "login.premium-passwordless";
+            case VERIFICATION_FAILED -> "error.premium-unverified";
+            case BUSY -> "auth.please-wait";
+            case RESERVED_USERNAME -> "error.premium-username-reserved";
         };
     }
 
@@ -147,6 +153,10 @@ public final class PlayerCommands implements CommandExecutor, TabCompleter {
             return;
         }
         PendingPlayer pending = pendingOrTrack(player);
+        if (pending == null) {
+            player.sendMessage(plugin.messages().component("auth.please-wait", Map.of()));
+            return;
+        }
         if (password == null || password.isBlank()) {
             player.sendMessage(plugin.messages().component("login.usage", Map.of()));
             return;
@@ -159,6 +169,10 @@ public final class PlayerCommands implements CommandExecutor, TabCompleter {
             return;
         }
         PendingPlayer pending = pendingOrTrack(player);
+        if (pending == null) {
+            player.sendMessage(plugin.messages().component("auth.please-wait", Map.of()));
+            return;
+        }
         if (password == null || confirm == null) {
             player.sendMessage(plugin.messages().component("register.usage", Map.of()));
             return;
@@ -173,17 +187,7 @@ public final class PlayerCommands implements CommandExecutor, TabCompleter {
     }
 
     private PendingPlayer pendingOrTrack(Player player) {
-        PendingPlayer pending = plugin.auth().pending(player.getUniqueId());
-        if (pending != null) {
-            return pending;
-        }
-        return plugin.auth().trackJoin(
-                player.getUniqueId(),
-                player.getName(),
-                plugin.ipHasher().hashNormalized(PaperPlayers.normalizedIp(player)),
-                PaperPlayers.normalizedIp(player),
-                System.currentTimeMillis()
-        );
+        return plugin.auth().pending(player.getUniqueId());
     }
 
     @Override

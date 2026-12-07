@@ -121,6 +121,17 @@ public final class SchemaMigrator {
                 )
                 """
         )));
+        list.add(new Migration(2, "premium_username_reservations", List.of(
+                """
+                CREATE TABLE IF NOT EXISTS premium_username_reservations (
+                  username_lower VARCHAR(16) PRIMARY KEY,
+                  premium_uuid %s NOT NULL,
+                  reserved_at BIGINT NOT NULL,
+                  status VARCHAR(16) NOT NULL
+                )
+                """.formatted(idType),
+                "CREATE INDEX IF NOT EXISTS idx_premium_reservations_uuid ON premium_username_reservations(premium_uuid)"
+        )));
         return list;
     }
 
