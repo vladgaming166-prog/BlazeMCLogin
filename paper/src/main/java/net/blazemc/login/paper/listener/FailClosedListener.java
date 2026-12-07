@@ -45,7 +45,9 @@ public final class FailClosedListener implements Listener {
         String reason = rejectReason(readiness);
         plugin.getLogger().severe("[auth] fail-closed prelogin name=" + event.getName()
                 + " reason=" + reason
-                + " " + (readiness == null ? "readiness=null" : readiness.diagnostic()));
+                + " " + (readiness == null ? "readiness=null" : readiness.diagnostic())
+                + (readiness == null || readiness.failedDetail() == null || readiness.failedDetail().isBlank()
+                ? "" : " detail=" + readiness.failedDetail()));
         event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, ColorParser.parse(kickMessage(readiness)));
     }
 
@@ -62,24 +64,18 @@ public final class FailClosedListener implements Listener {
         if (readiness == null) {
             return "plugin-not-ready";
         }
-        if (readiness.status(PluginReadiness.Component.DATABASE) == PluginReadiness.Status.FAILED
-                || readiness.status(PluginReadiness.Component.DATABASE) != PluginReadiness.Status.READY) {
-            return "database-unavailable";
-        }
-        if (!readiness.initializationFinished()) {
-            return "startup-timeout";
-        }
-        return "plugin-not-ready";
+        return readiness.failClosedRejectReason();
     }
 
     private static String kickMessage(PluginReadiness readiness) {
         if (readiness == null) {
             return UNAVAILABLE;
         }
-        if (readiness.status(PluginReadiness.Component.DATABASE) != PluginReadiness.Status.READY) {
+        String reason = readiness.failClosedRejectReason();
+        if ("database-unavailable".equals(reason)) {
             return DATABASE;
         }
-        if (!readiness.initializationFinished()) {
+        if ("startup-timeout".equals(reason)) {
             return STARTING;
         }
         return UNAVAILABLE;

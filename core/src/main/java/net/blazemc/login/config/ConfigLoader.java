@@ -146,7 +146,7 @@ public final class ConfigLoader {
                 YamlSupport.string(database, "database.mysql.database", YamlSupport.string(database, "mysql.database", "blazemclogin")),
                 YamlSupport.string(database, "database.mysql.username", YamlSupport.string(database, "mysql.username", "root")),
                 YamlSupport.string(database, "database.mysql.password", YamlSupport.string(database, "mysql.password", "CHANGE_ME")),
-                YamlSupport.bool(database, "database.mysql.ssl", YamlSupport.bool(database, "mysql.ssl", true)),
+                YamlSupport.bool(database, "database.mysql.ssl", YamlSupport.bool(database, "mysql.ssl", false)),
                 YamlSupport.integer(database, "database.mysql.pool-size", YamlSupport.integer(database, "mysql.pool-size", 10))
         );
         LoginSpawnSettings spawnSettings = new LoginSpawnSettings(

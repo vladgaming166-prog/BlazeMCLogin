@@ -12,5 +12,6 @@ database:
     database: blazemclogin
     username: root
     password: CHANGE_ME
-    ssl: true
+    # localhost typically has no TLS. Set true only when the server requires SSL.
+    ssl: false
     pool-size: 10

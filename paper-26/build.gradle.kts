@@ -72,8 +72,8 @@ tasks.shadowJar {
     mergeServiceFiles()
     relocate("org.yaml.snakeyaml", "net.blazemc.login.libs.snakeyaml")
     relocate("com.zaxxer.hikari", "net.blazemc.login.libs.hikari")
-    relocate("com.mysql", "net.blazemc.login.libs.mysql")
     relocate("com.password4j", "net.blazemc.login.libs.password4j")
+    // Do not relocate com.mysql — Hikari loads com.mysql.cj.jdbc.Driver by name.
     // sqlite-jdbc must keep org.sqlite — JNI native methods bind to that package.
     exclude("META-INF/maven/**")
     exclude("META-INF/INDEX.LIST")

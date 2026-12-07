@@ -50,6 +50,16 @@ class PluginReadinessTest {
         assertThat(readiness.failedComponent()).isEqualTo("AUTH");
         assertThat(readiness.status(PluginReadiness.Component.DATABASE))
                 .isEqualTo(PluginReadiness.Status.FAILED);
+        assertThat(readiness.failClosedRejectReason()).isEqualTo("database-unavailable");
+    }
+
+    @Test
+    void startingDatabaseIsNotReportedAsUnavailable() {
+        PluginReadiness readiness = new PluginReadiness();
+        readiness.markReady(PluginReadiness.Component.CORE);
+        assertThat(readiness.failClosedRejectReason()).isEqualTo("startup-timeout");
+        readiness.finishInitialization();
+        assertThat(readiness.failClosedRejectReason()).isEqualTo("plugin-not-ready");
     }
 
     @Test

@@ -37,30 +37,73 @@ public final class SchemaMigrator {
                 if (migration.version() <= current) {
                     continue;
                 }
-                connection.setAutoCommit(false);
-                try {
-                    for (String sql : migration.sql()) {
-                        statement.executeUpdate(sql);
-                    }
-                    try (PreparedStatement insert = connection.prepareStatement(
-                            "INSERT INTO schema_migrations(version, name, applied_at) VALUES (?,?,?)")) {
-                        insert.setInt(1, migration.version());
-                        insert.setString(2, migration.name());
-                        insert.setLong(3, System.currentTimeMillis());
-                        insert.executeUpdate();
-                    }
-                    connection.commit();
-                    logger.info("Applied database migration " + migration.version() + ": " + migration.name());
-                } catch (SQLException ex) {
-                    connection.rollback();
-                    throw ex;
-                } finally {
-                    connection.setAutoCommit(true);
+                // SQLite auto-commits DDL. Do not wrap schema changes in a
+                // transaction that can poison the only pooled connection.
+                for (String sql : migration.sql()) {
+                    executeMigrationStatement(statement, sql);
                 }
+                try (PreparedStatement insert = connection.prepareStatement(
+                        "INSERT INTO schema_migrations(version, name, applied_at) VALUES (?,?,?)")) {
+                    insert.setInt(1, migration.version());
+                    insert.setString(2, migration.name());
+                    insert.setLong(3, System.currentTimeMillis());
+                    insert.executeUpdate();
+                }
+                logger.info("Applied database migration " + migration.version() + ": " + migration.name());
             }
         } catch (SQLException ex) {
-            logger.log(Level.SEVERE, "Database migration failed", ex);
-            throw new IllegalStateException("database migration failed", ex);
+            logger.log(Level.SEVERE, "Database migration failed original=" + JdbcExceptionFormatter.format(ex), ex);
+            throw new IllegalStateException("database migration failed: " + JdbcExceptionFormatter.format(ex), ex);
+        }
+    }
+
+    public boolean ensurePremiumReservationTable() {
+        String idType = dialect.sqlite() ? "TEXT" : "CHAR(36)";
+        try (Connection connection = database.connection(); Statement statement = connection.createStatement()) {
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS premium_username_reservations (
+                      username_lower VARCHAR(16) PRIMARY KEY,
+                      premium_uuid %s NOT NULL,
+                      reserved_at BIGINT NOT NULL,
+                      status VARCHAR(16) NOT NULL
+                    )
+                    """.formatted(idType));
+            createIndexSafely(statement, "idx_premium_reservations_uuid",
+                    "premium_username_reservations", "premium_uuid");
+        } catch (SQLException ex) {
+            logger.log(Level.SEVERE, "Premium reservation table initialization failed original="
+                    + JdbcExceptionFormatter.format(ex), ex);
+            return reservationTablePresent("CREATE failed");
+        }
+        return reservationTablePresent("CREATE succeeded");
+    }
+
+    private boolean reservationTablePresent(String phase) {
+        try {
+            boolean exists = database.tableExists("premium_username_reservations");
+            logger.info("[db] premium_username_reservations exists=" + exists + " phase=" + phase);
+            if (!exists) {
+                logger.severe("[db] premium_username_reservations could not be created. "
+                        + "Account lookup will continue if the accounts table exists; reservation lookups fail closed.");
+            }
+            return exists;
+        } catch (SQLException lookup) {
+            logger.log(Level.SEVERE, "Unable to check premium_username_reservations existence original="
+                    + JdbcExceptionFormatter.format(lookup), lookup);
+            return false;
+        }
+    }
+
+    private void executeMigrationStatement(Statement statement, String sql) throws SQLException {
+        try {
+            statement.executeUpdate(sql);
+        } catch (SQLException ex) {
+            if (isIndexSql(sql)) {
+                logger.log(Level.WARNING, "Optional index SQL was not applied; authentication will continue. sql="
+                        + sql + " original=" + JdbcExceptionFormatter.format(ex), ex);
+                return;
+            }
+            throw ex;
         }
     }
 
@@ -68,7 +111,8 @@ public final class SchemaMigrator {
         try (PreparedStatement statement = connection.prepareStatement("SELECT MAX(version) FROM schema_migrations");
              ResultSet rs = statement.executeQuery()) {
             if (rs.next()) {
-                return rs.getInt(1);
+                int version = rs.getInt(1);
+                return rs.wasNull() ? 0 : version;
             }
             return 0;
         }
@@ -134,25 +178,6 @@ public final class SchemaMigrator {
         return list;
     }
 
-    public void ensurePremiumReservationTable() {
-        String idType = dialect.sqlite() ? "TEXT" : "CHAR(36)";
-        try (Connection connection = database.connection(); Statement statement = connection.createStatement()) {
-            statement.executeUpdate("""
-                    CREATE TABLE IF NOT EXISTS premium_username_reservations (
-                      username_lower VARCHAR(16) PRIMARY KEY,
-                      premium_uuid %s NOT NULL,
-                      reserved_at BIGINT NOT NULL,
-                      status VARCHAR(16) NOT NULL
-                    )
-                    """.formatted(idType));
-            createIndexSafely(statement, "idx_premium_reservations_uuid",
-                    "premium_username_reservations", "premium_uuid");
-        } catch (SQLException ex) {
-            logger.log(Level.SEVERE, "Premium reservation table initialization failed", ex);
-            throw new IllegalStateException("premium reservation table initialization failed", ex);
-        }
-    }
-
     private void createIndexSafely(Statement statement, String name, String table, String column) {
         try {
             statement.executeUpdate("CREATE INDEX IF NOT EXISTS " + name + " ON " + table + "(" + column + ")");
@@ -163,9 +188,15 @@ public final class SchemaMigrator {
                 if (alreadyExists(first) || alreadyExists(second)) {
                     return;
                 }
-                logger.log(Level.WARNING, "Optional index " + name + " was not created; authentication will continue", second);
+                logger.log(Level.WARNING, "Optional index " + name + " was not created; authentication will continue original="
+                        + JdbcExceptionFormatter.format(second), second);
             }
         }
+    }
+
+    private static boolean isIndexSql(String sql) {
+        String normalized = sql == null ? "" : sql.trim().toUpperCase();
+        return normalized.startsWith("CREATE INDEX") || normalized.startsWith("CREATE UNIQUE INDEX");
     }
 
     private static boolean alreadyExists(SQLException ex) {
