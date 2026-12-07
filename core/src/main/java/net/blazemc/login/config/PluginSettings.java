@@ -131,6 +131,10 @@ public final class PluginSettings {
         this.prompts = prompts == null ? PromptSettings.defaults() : prompts;
     }
 
+    public void setPremium(PremiumSettings premium) {
+        this.premium = premium == null ? PremiumSettings.defaults() : premium;
+    }
+
     public LanguageCode language() {
         return general.language();
     }

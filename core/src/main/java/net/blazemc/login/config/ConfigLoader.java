@@ -29,6 +29,9 @@ public final class ConfigLoader {
         PluginSettings loaded = fromMaps(general, security, premium, sessions, limits, restrictions, database, spawn);
         loaded.setAuthLobby(authLobby);
         loaded.setPrompts(prompts);
+        boolean autoLogin = YamlSupport.bool(general, "premium.auto-login", loaded.premium().autoLoginEnabled());
+        boolean authLobbyFirst = YamlSupport.bool(general, "premium.auth-lobby-first", loaded.premium().authLobbyFirst());
+        loaded.setPremium(loaded.premium().withAutoLoginEnabled(autoLogin).withAuthLobbyFirst(authLobbyFirst));
         return loaded;
     }
 
@@ -98,7 +101,8 @@ public final class ConfigLoader {
                 YamlSupport.string(premium, "premium.bridge.channel", YamlSupport.string(premium, "bridge.channel", "blazemclogin:v1")),
                 YamlSupport.integer(premium, "premium.bridge.max-message-age-seconds", YamlSupport.integer(premium, "bridge.max-message-age-seconds", 15)),
                 YamlSupport.integer(premium, "premium.bridge.wait-for-bridge-millis", YamlSupport.integer(premium, "bridge.wait-for-bridge-millis", 1500)),
-                YamlSupport.string(premium, "premium.bridge.shared-secret", YamlSupport.string(premium, "bridge.shared-secret", ""))
+                YamlSupport.string(premium, "premium.bridge.shared-secret", YamlSupport.string(premium, "bridge.shared-secret", "")),
+                YamlSupport.bool(premium, "premium.auth-lobby-first", YamlSupport.bool(premium, "auth-lobby-first", true))
         );
         SessionSettings sessionSettings = new SessionSettings(
                 YamlSupport.bool(sessions, "sessions.enabled", YamlSupport.bool(sessions, "enabled", true)),

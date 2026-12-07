@@ -33,7 +33,8 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
     private static final List<String> SUBS = List.of(
             "reload", "status", "info", "accounts", "unregister", "resetpassword",
             "lock", "unlock", "session", "invalidate-session", "backup", "migrate", "language",
-            "setauthlobby", "setauthworld", "setauthworldspawn", "setdefaultlobbyworld", "setdefaultlobbyspawn"
+            "setauthlobby", "setauthworld", "setauthworldspawn", "setdefaultlobbyworld", "setdefaultlobbyspawn",
+            "premiumusersautologin", "premiumauthlobby"
     );
 
     private final BlazeMCLoginPlugin plugin;
@@ -76,6 +77,8 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
             case "setauthworldspawn" -> setAuthWorldSpawn(sender);
             case "setdefaultlobbyworld" -> setDefaultLobbyWorld(sender, args);
             case "setdefaultlobbyspawn" -> setDefaultLobbySpawn(sender);
+            case "premiumusersautologin" -> premiumUsersAutoLogin(sender, args);
+            case "premiumauthlobby" -> premiumAuthLobby(sender, args);
             default -> sender.sendMessage(plugin.messages().component("admin.unknown", Map.of()));
         }
         return true;
@@ -97,6 +100,7 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
             case "migrate" -> sender.hasPermission(PluginConstants.PERM_MIGRATE);
             case "setauthlobby", "setauthworld", "setauthworldspawn", "setdefaultlobbyworld", "setdefaultlobbyspawn"
                     -> sender.hasPermission(PluginConstants.PERM_LOBBY);
+            case "premiumusersautologin", "premiumauthlobby" -> sender.hasPermission(PluginConstants.PERM_ADMIN);
             default -> false;
         };
     }
@@ -335,11 +339,60 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
             if ("setauthworld".equals(sub) || "setdefaultlobbyworld".equals(sub)) {
                 return filter(worldNames(), args[1]);
             }
+            if ("premiumusersautologin".equals(sub) || "premiumauthlobby".equals(sub)) {
+                return filter(List.of("true", "false"), args[1]);
+            }
             if ("accounts".equals(sub) || "migrate".equals(sub)) {
                 return List.of();
             }
         }
         return List.of();
+    }
+
+    private void premiumUsersAutoLogin(CommandSender sender, String[] args) {
+        if (args.length < 2) {
+            sender.sendMessage(plugin.messages().component("admin.premium-auto-login-status", Map.of(
+                    "value", String.valueOf(plugin.settings().premium().autoLoginEnabled())
+            )));
+            return;
+        }
+        Boolean value = net.blazemc.login.config.BooleanWords.parse(args[1]);
+        if (value == null) {
+            sender.sendMessage(plugin.messages().component("admin.premium-flag-usage", Map.of(
+                    "command", "premiumusersautologin"
+            )));
+            return;
+        }
+        if (!plugin.savePremiumFlags(value, plugin.settings().premium().authLobbyFirst())) {
+            sender.sendMessage(plugin.messages().component("error.database", Map.of()));
+            return;
+        }
+        sender.sendMessage(plugin.messages().component("admin.premium-auto-login-set", Map.of(
+                "value", String.valueOf(value)
+        )));
+    }
+
+    private void premiumAuthLobby(CommandSender sender, String[] args) {
+        if (args.length < 2) {
+            sender.sendMessage(plugin.messages().component("admin.premium-auth-lobby-status", Map.of(
+                    "value", String.valueOf(plugin.settings().premium().authLobbyFirst())
+            )));
+            return;
+        }
+        Boolean value = net.blazemc.login.config.BooleanWords.parse(args[1]);
+        if (value == null) {
+            sender.sendMessage(plugin.messages().component("admin.premium-flag-usage", Map.of(
+                    "command", "premiumauthlobby"
+            )));
+            return;
+        }
+        if (!plugin.savePremiumFlags(plugin.settings().premium().autoLoginEnabled(), value)) {
+            sender.sendMessage(plugin.messages().component("error.database", Map.of()));
+            return;
+        }
+        sender.sendMessage(plugin.messages().component("admin.premium-auth-lobby-set", Map.of(
+                "value", String.valueOf(value)
+        )));
     }
 
     private void setAuthLobby(CommandSender sender) {

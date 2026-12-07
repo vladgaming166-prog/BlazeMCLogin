@@ -34,6 +34,7 @@ public final class PendingPlayer {
     private volatile boolean registeredAccount;
     private volatile boolean waitingForPremiumVerdict;
     private volatile boolean promptWaitScheduled;
+    private volatile boolean passwordlessAccount;
 
     public PendingPlayer(UUID uuid, String username, String ipHash, String normalizedIp, long joinedAt) {
         this.uuid = uuid;
@@ -217,6 +218,14 @@ public final class PendingPlayer {
         return registeredAccount;
     }
 
+    public void markPasswordlessAccount(boolean passwordless) {
+        this.passwordlessAccount = passwordless;
+    }
+
+    public boolean passwordlessAccount() {
+        return passwordlessAccount;
+    }
+
     public void markWaitingForPremiumVerdict(boolean waiting) {
         this.waitingForPremiumVerdict = waiting;
         if (!waiting) {
@@ -243,7 +252,7 @@ public final class PendingPlayer {
         if (authenticated) {
             return AuthState.AUTHENTICATED;
         }
-        if (accountKnown && registeredAccount) {
+        if (accountKnown && registeredAccount && !passwordlessAccount) {
             return AuthState.REGISTERED_NOT_AUTHENTICATED;
         }
         if (accountKnown) {

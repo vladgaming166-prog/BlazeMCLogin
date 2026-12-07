@@ -83,13 +83,14 @@ public final class AuthService {
         }
         Optional<AccountRecord> existing = byUuid.or(() -> byName);
         player.markAccount(existing.isPresent());
+        player.markPasswordlessAccount(existing.isPresent() && !existing.get().hasPassword());
         if (existing.isPresent()) {
             AccountRecord account = existing.get();
             if (account.status() == AccountStatus.LOCKED) {
                 return AuthResult.of(AuthOutcome.ACCOUNT_LOCKED, account);
             }
             Optional<SessionRecord> session = sessions.restore(account, player.ipHash(), settings.sessions(), now);
-            if (session.isPresent()) {
+            if (session.isPresent() && account.hasPassword()) {
                 accounts.save(account.withLastLogin(now, player.ipHash()).withUsername(player.username()));
                 player.markAuthenticated(AuthOutcome.SESSION_RESTORED);
                 return AuthResult.of(AuthOutcome.SESSION_RESTORED, account);
@@ -112,7 +113,10 @@ public final class AuthService {
         Optional<AccountRecord> byUuid = accounts.findByUuid(player.uuid());
         Optional<AccountRecord> byName = accounts.findByUsername(player.username());
         if (byName.isPresent() && !byName.get().uuid().equals(player.uuid())) {
-            return AuthResult.of(AuthOutcome.IDENTITY_CONFLICT, byName.get());
+            // Same username, different UUID: do not migrate or overwrite. Authenticate this session only.
+            player.markAccount(true);
+            player.markAuthenticated(AuthOutcome.PREMIUM_AUTO_LOGIN);
+            return AuthResult.of(AuthOutcome.PREMIUM_AUTO_LOGIN);
         }
         Optional<AccountRecord> existing = byUuid.or(() -> byName);
         AccountRecord account;
@@ -151,12 +155,31 @@ public final class AuthService {
         if (player.authenticated()) {
             return AuthResult.of(AuthOutcome.ALREADY_AUTHENTICATED);
         }
-        if (accounts.findByUuid(player.uuid()).isPresent() || accounts.findByUsername(player.username()).isPresent()) {
-            return AuthResult.of(AuthOutcome.ALREADY_REGISTERED);
+        Optional<AccountRecord> byUuid = accounts.findByUuid(player.uuid());
+        Optional<AccountRecord> byName = accounts.findByUsername(player.username());
+        if (byName.isPresent() && !byName.get().uuid().equals(player.uuid())) {
+            return AuthResult.of(AuthOutcome.IDENTITY_CONFLICT, byName.get());
+        }
+        if (byUuid.isPresent() && byUuid.get().hasPassword()) {
+            return AuthResult.of(AuthOutcome.ALREADY_REGISTERED, byUuid.get());
         }
         AuthOutcome passwordIssue = mapPassword(policy.validate(password, confirm));
         if (passwordIssue != null) {
             return AuthResult.of(passwordIssue);
+        }
+        if (byUuid.isPresent() && !byUuid.get().hasPassword()) {
+            String hash = hasher.hash(password.toCharArray());
+            AccountRecord updated = byUuid.get()
+                    .withPassword(hash, hasher.algorithmName(), Math.max(1, byUuid.get().passwordVersion() + 1))
+                    .withLastLogin(now, player.ipHash())
+                    .withUsername(player.username());
+            accounts.save(updated);
+            sessions.create(updated, player.ipHash(), settings.sessions(), now);
+            attempts.clear(key(player));
+            player.markAccount(true);
+            player.markPasswordlessAccount(false);
+            player.markAuthenticated(AuthOutcome.REGISTERED);
+            return AuthResult.of(AuthOutcome.REGISTERED, updated);
         }
         AccountLimitService.Decision limit = limits.checkNewRegistration(
                 player.normalizedIp(), AccountType.CRACKED, settings.accountLimits(), bypassIp);
@@ -185,6 +208,7 @@ public final class AuthService {
         sessions.create(account, player.ipHash(), settings.sessions(), now);
         attempts.clear(key(player));
         player.markAccount(true);
+        player.markPasswordlessAccount(false);
         player.markAuthenticated(AuthOutcome.REGISTERED);
         return AuthResult.of(AuthOutcome.REGISTERED, account);
     }
@@ -214,8 +238,12 @@ public final class AuthService {
             return AuthResult.of(AuthOutcome.ACCOUNT_LOCKED, account);
         }
         if (!account.hasPassword()) {
-            if (settings.premium().autoLoginEnabled() && player.premiumVerified() && settings.premium().bypassPassword()) {
+            if (settings.premium().autoLoginEnabled() && player.premiumVerified() && settings.premium().bypassPassword()
+                    && player.premium() != null) {
                 return applyPremium(player, player.premium(), now);
+            }
+            if (account.accountType() == AccountType.PREMIUM || account.premiumUuid() != null) {
+                return AuthResult.of(AuthOutcome.PREMIUM_PASSWORDLESS, account);
             }
             return AuthResult.of(AuthOutcome.NOT_REGISTERED, account);
         }
