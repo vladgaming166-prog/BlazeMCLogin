@@ -32,6 +32,12 @@ public final class PreLoginListener implements Listener {
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void onPreLogin(AsyncPlayerPreLoginEvent event) {
+        if (event.getLoginResult() != AsyncPlayerPreLoginEvent.Result.ALLOWED) {
+            return;
+        }
+        if (plugin.readiness() == null || !plugin.readiness().mandatoryReady()) {
+            return;
+        }
         UUID uuid = event.getUniqueId();
         String name = event.getName();
         InetAddress address = event.getAddress();

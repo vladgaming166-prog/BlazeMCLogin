@@ -295,6 +295,27 @@ class AuthServiceTest {
     }
 
     @Test
+    void premiumReservationTableSurvivesReconnectAndDoesNotBlockCrackedNames() {
+        PendingPlayer premium = joinSameNameDifferentUuid("ReservedName", "10.9.1.1");
+        auth.applyPremium(premium, PremiumVerificationCodec.create(premium.uuid(), "ReservedName", true, "1.1.0"), now());
+        assertThat(auth.reservationByUsername("reservedname")).isPresent();
+        database.reconnect();
+        AuthService reloaded = new AuthService(
+                new AccountRepository(database),
+                new Argon2PasswordHasher(8192, 1, 1),
+                new PasswordPolicy(settings.security()),
+                new AccountLimitService(new AccountRepository(database), ipHasher),
+                new SessionService(new SessionRepository(database), SecureTokens.randomBytes(32)),
+                settings,
+                new PremiumReservationRepository(database)
+        );
+        assertThat(reloaded.reservationByUsername("ReservedName")).isPresent();
+        PendingPlayer unrelated = join("OtherCracked", "10.9.1.2");
+        assertThat(reloaded.register(unrelated, "UniquePass9x", "UniquePass9x", false, now()).outcome())
+                .isEqualTo(AuthOutcome.REGISTERED);
+    }
+
+    @Test
     void twentyMinutesUnauthenticatedDoesNotGrantAccess() {
         PendingPlayer player = join("SlowCracked", "10.8.8.13");
         assertThat(player.timedOut(now() + 20 * 60 * 1000L, 0)).isFalse();

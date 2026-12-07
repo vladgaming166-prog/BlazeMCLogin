@@ -1,5 +1,6 @@
 package net.blazemc.login.paper.listener;
 
+import net.blazemc.login.auth.PluginReadiness;
 import net.blazemc.login.message.ColorParser;
 import net.blazemc.login.paper.BlazeMCLoginPlugin;
 import org.bukkit.event.EventHandler;
@@ -9,12 +10,14 @@ import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 
 /**
- * Rejects every connection while the plugin is not fully enabled. This must
- * stay registered even if later initialization fails, so the server never
- * silently becomes an open cracked lobby.
+ * Rejects connections only when mandatory CORE/DATABASE/AUTH are not ready.
+ * The premium bridge is optional and never blocks cracked authentication.
+ * Pre-login may wait out the remaining startup budget on this async thread.
  */
 public final class FailClosedListener implements Listener {
 
+    private static final String STARTING = "&cAuthentication is still starting. Try again in a moment.";
+    private static final String DATABASE = "&cThe authentication database is unavailable. Contact staff.";
     private static final String UNAVAILABLE = "&cAuthentication is temporarily unavailable. Try again later.";
 
     private final BlazeMCLoginPlugin plugin;
@@ -25,19 +28,60 @@ public final class FailClosedListener implements Listener {
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void onPreLogin(AsyncPlayerPreLoginEvent event) {
-        if (plugin.ready()) {
+        PluginReadiness readiness = plugin.readiness();
+        if (readiness != null && readiness.mandatoryReady()) {
             return;
         }
+        long now = System.currentTimeMillis();
+        if (readiness != null && (readiness.stillStarting(now) || !readiness.initializationFinished())) {
+            long wait = readiness.remainingBudgetMs(now);
+            plugin.getLogger().info("[auth] prelogin waiting up to " + wait + "ms for mandatory init name="
+                    + event.getName() + " " + readiness.diagnostic());
+            if (readiness.awaitMandatory(wait)) {
+                plugin.getLogger().info("[auth] prelogin mandatory ready after wait name=" + event.getName());
+                return;
+            }
+        }
+        String reason = rejectReason(readiness);
         plugin.getLogger().severe("[auth] fail-closed prelogin name=" + event.getName()
-                + " reason=plugin-not-ready");
-        event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, ColorParser.parse(UNAVAILABLE));
+                + " reason=" + reason
+                + " " + (readiness == null ? "readiness=null" : readiness.diagnostic()));
+        event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, ColorParser.parse(kickMessage(readiness)));
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void onJoin(PlayerJoinEvent event) {
-        if (plugin.ready()) {
+        PluginReadiness readiness = plugin.readiness();
+        if (readiness != null && readiness.mandatoryReady()) {
             return;
         }
-        event.getPlayer().kick(ColorParser.parse(UNAVAILABLE));
+        event.getPlayer().kick(ColorParser.parse(kickMessage(readiness)));
+    }
+
+    private static String rejectReason(PluginReadiness readiness) {
+        if (readiness == null) {
+            return "plugin-not-ready";
+        }
+        if (readiness.status(PluginReadiness.Component.DATABASE) == PluginReadiness.Status.FAILED
+                || readiness.status(PluginReadiness.Component.DATABASE) != PluginReadiness.Status.READY) {
+            return "database-unavailable";
+        }
+        if (!readiness.initializationFinished()) {
+            return "startup-timeout";
+        }
+        return "plugin-not-ready";
+    }
+
+    private static String kickMessage(PluginReadiness readiness) {
+        if (readiness == null) {
+            return UNAVAILABLE;
+        }
+        if (readiness.status(PluginReadiness.Component.DATABASE) != PluginReadiness.Status.READY) {
+            return DATABASE;
+        }
+        if (!readiness.initializationFinished()) {
+            return STARTING;
+        }
+        return UNAVAILABLE;
     }
 }
