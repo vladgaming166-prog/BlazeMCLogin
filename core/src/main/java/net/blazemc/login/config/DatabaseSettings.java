@@ -20,7 +20,7 @@ public record DatabaseSettings(
     public static DatabaseSettings defaults() {
         return new DatabaseSettings(
                 Type.SQLITE, "accounts.db",
-                "localhost", 3306, "blazemclogin", "root", "CHANGE_ME", true, 10
+                "localhost", 3306, "blazemclogin", "root", "CHANGE_ME", false, 10
         );
     }
 

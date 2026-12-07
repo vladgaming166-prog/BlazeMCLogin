@@ -143,4 +143,22 @@ public final class PluginReadiness {
                 + " finished=" + initializationFinished.get()
                 + (failedComponent == null ? "" : " failed=" + failedComponent + "/" + failedDetail);
     }
+
+    /**
+     * Player-facing fail-closed reason. DATABASE STARTING is not a confirmed
+     * outage; only FAILED/UNAVAILABLE map to the database-unavailable kick.
+     */
+    public String failClosedRejectReason() {
+        Status database = status(Component.DATABASE);
+        if (database == Status.FAILED || database == Status.UNAVAILABLE) {
+            return "database-unavailable";
+        }
+        if (!initializationFinished()) {
+            return "startup-timeout";
+        }
+        if (database != Status.READY) {
+            return database == Status.STARTING ? "plugin-not-ready" : "database-unavailable";
+        }
+        return "plugin-not-ready";
+    }
 }

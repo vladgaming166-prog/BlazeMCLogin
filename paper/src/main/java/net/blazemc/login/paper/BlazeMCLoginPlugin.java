@@ -106,14 +106,19 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
                     + " channel=" + PluginConstants.CHANNEL_ID);
         } catch (RuntimeException | Error ex) {
             if (!readiness.mandatoryReady()) {
-                PluginReadiness.Component component = !isDatabaseReady()
-                        ? PluginReadiness.Component.DATABASE
-                        : PluginReadiness.Component.AUTH;
-                readiness.markFailed(component, ex.getMessage());
+                if (readiness.status(PluginReadiness.Component.CORE) != PluginReadiness.Status.READY) {
+                    readiness.markFailed(PluginReadiness.Component.CORE, ex.getMessage());
+                } else if (readiness.status(PluginReadiness.Component.DATABASE) != PluginReadiness.Status.READY
+                        && readiness.status(PluginReadiness.Component.DATABASE) != PluginReadiness.Status.FAILED) {
+                    readiness.markFailed(PluginReadiness.Component.DATABASE, ex.getMessage());
+                } else if (readiness.status(PluginReadiness.Component.AUTH) != PluginReadiness.Status.READY) {
+                    readiness.markFailed(PluginReadiness.Component.AUTH, ex.getMessage());
+                }
             }
             getLogger().log(Level.SEVERE, "Initialization failed component="
                     + (readiness.failedComponent() == null ? "unknown" : readiness.failedComponent())
-                    + " " + readiness.diagnostic(), ex);
+                    + " " + readiness.diagnostic()
+                    + " original=" + net.blazemc.login.storage.JdbcExceptionFormatter.format(ex), ex);
         } finally {
             readiness.finishInitialization();
             if (readiness.mandatoryReady()) {
@@ -151,7 +156,7 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
         this.messages = new MessageCatalog();
         this.messages.load(data, settings.language(), getClass().getClassLoader());
         readiness.markReady(PluginReadiness.Component.CORE);
-        getLogger().info("Database initialization started");
+        getLogger().info("Database initialization started type=" + settings.database().type());
         try {
             if (!keepDatabase || database == null || !database.isOpen()) {
                 if (database != null) {
@@ -164,11 +169,14 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
                 throw new IllegalStateException("database is not open");
             }
             readiness.markReady(PluginReadiness.Component.DATABASE);
-            getLogger().info("Database READY");
+            getLogger().info("Database READY type=" + settings.database().type()
+                    + (database.sqliteFile() == null ? "" : " file=" + database.sqliteFile().toAbsolutePath())
+                    + " driver=" + database.loadedDriverClass());
         } catch (RuntimeException | Error ex) {
             readiness.markFailed(PluginReadiness.Component.DATABASE, ex.getMessage());
             readiness.markFailed(PluginReadiness.Component.AUTH, "database unavailable");
-            getLogger().log(Level.SEVERE, "Database initialization failed", ex);
+            getLogger().log(Level.SEVERE, "Database initialization failed original="
+                    + net.blazemc.login.storage.JdbcExceptionFormatter.format(ex), ex);
             throw ex;
         }
         this.accounts = new AccountRepository(database);
@@ -303,12 +311,6 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
 
     public PluginReadiness readiness() {
         return readiness;
-    }
-
-    private boolean isDatabaseReady() {
-        return database != null && database.isOpen()
-                && readiness != null
-                && readiness.status(PluginReadiness.Component.DATABASE) == PluginReadiness.Status.READY;
     }
 
     private void registerOptionalBridgeChannel() {
