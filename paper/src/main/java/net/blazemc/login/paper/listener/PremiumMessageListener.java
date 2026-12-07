@@ -3,6 +3,7 @@ package net.blazemc.login.paper.listener;
 import java.util.logging.Level;
 import net.blazemc.login.PluginConstants;
 import net.blazemc.login.auth.AuthResult;
+import net.blazemc.login.auth.AuthState;
 import net.blazemc.login.auth.PendingPlayer;
 import net.blazemc.login.auth.AuthOutcome;
 import net.blazemc.login.paper.BlazeMCLoginPlugin;
@@ -57,6 +58,11 @@ public final class PremiumMessageListener implements PluginMessageListener {
                             return;
                         }
                         current.markWaitingForPremiumVerdict(false);
+                        if (current.registeredAccount() && !current.passwordlessAccount()) {
+                            current.transitionTo(AuthState.REGISTERED_NOT_AUTHENTICATED);
+                        } else {
+                            current.transitionTo(AuthState.UNREGISTERED);
+                        }
                         plugin.authLobby().sendToAuthLobby(player, current);
                         plugin.prompts().showImmediate(player, current);
                     });
@@ -67,8 +73,13 @@ public final class PremiumMessageListener implements PluginMessageListener {
                 plugin.getLogger().info("[auth] verified premium but auto-login disabled player=" + player.getName()
                         + " paperUuid=" + player.getUniqueId());
                 if (pending != null) {
-                    pending.markPremium(result.verification());
+                    plugin.auth().applyPremium(pending, result.verification(), System.currentTimeMillis());
                     pending.markWaitingForPremiumVerdict(false);
+                    if (pending.registeredAccount() && !pending.passwordlessAccount()) {
+                        pending.transitionTo(AuthState.REGISTERED_NOT_AUTHENTICATED);
+                    } else {
+                        pending.transitionTo(AuthState.UNREGISTERED);
+                    }
                 }
                 plugin.getServer().getScheduler().runTask(plugin, () -> {
                     PendingPlayer current = plugin.auth().pending(player.getUniqueId());
@@ -131,6 +142,7 @@ public final class PremiumMessageListener implements PluginMessageListener {
         plugin.prompts().showPremiumSuccess(player);
         if (pending != null) {
             plugin.authLobby().sendToDefaultLobby(player, pending, PremiumJoinPolicy.premiumLobbyDelayTicks(plugin));
+            plugin.kickReservedImpersonators(player.getName(), player.getUniqueId());
         }
     }
 }

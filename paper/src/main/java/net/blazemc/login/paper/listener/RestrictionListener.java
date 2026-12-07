@@ -1,6 +1,7 @@
 package net.blazemc.login.paper.listener;
 
 import io.papermc.paper.event.player.AsyncChatEvent;
+import java.util.Collection;
 import java.util.Locale;
 import java.util.Set;
 import net.blazemc.login.auth.PendingPlayer;
@@ -43,7 +44,8 @@ import org.bukkit.event.vehicle.VehicleEnterEvent;
 public final class RestrictionListener implements Listener {
 
     private static final Set<String> AUTH_COMMANDS = Set.of(
-            "login", "register", "l", "reg", "log", "logout", "changepassword", "changepass", "cp"
+            "login", "register", "l", "reg", "log", "logout", "changepassword", "changepass", "cp",
+            "bml", "bmlogin", "blazemclogin"
     );
 
     private final BlazeMCLoginPlugin plugin;
@@ -53,11 +55,14 @@ public final class RestrictionListener implements Listener {
     }
 
     private boolean blocked(Player player) {
+        if (!plugin.ready() || plugin.auth() == null) {
+            return true;
+        }
         if (!plugin.settings().restrictions().enabled()) {
             return false;
         }
         PendingPlayer pending = plugin.auth().pending(player.getUniqueId());
-        return pending == null || !pending.authenticated();
+        return pending == null || pending.restricted();
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
@@ -99,18 +104,18 @@ public final class RestrictionListener implements Listener {
             return;
         }
         String root = RestrictionSettings.normalizeCommand(PaperPlayers.commandRoot(event.getMessage()));
-        if (!plugin.settings().restrictions().allowedCommandRoots().contains(root)) {
-            event.setCancelled(true);
+        if (AUTH_COMMANDS.contains(root)) {
+            return;
         }
+        if (plugin.settings().restrictions().allowedCommandRoots().contains(root)) {
+            return;
+        }
+        event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void onCommandSend(PlayerCommandSendEvent event) {
-        event.getCommands().add("login");
-        event.getCommands().add("register");
-        event.getCommands().add("l");
-        event.getCommands().add("log");
-        event.getCommands().add("reg");
+        addAuthCommands(event.getCommands());
         if (!blocked(event.getPlayer()) || !plugin.settings().restrictions().disableCommands()) {
             return;
         }
@@ -122,11 +127,18 @@ public final class RestrictionListener implements Listener {
             }
             return true;
         });
-        event.getCommands().add("login");
-        event.getCommands().add("register");
-        event.getCommands().add("l");
-        event.getCommands().add("log");
-        event.getCommands().add("reg");
+        addAuthCommands(event.getCommands());
+    }
+
+    private static void addAuthCommands(Collection<String> commands) {
+        commands.add("login");
+        commands.add("register");
+        commands.add("l");
+        commands.add("log");
+        commands.add("reg");
+        commands.add("bml");
+        commands.add("bmlogin");
+        commands.add("blazemclogin");
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)

@@ -49,6 +49,7 @@ permissions:
       blazemclogin.migrate: true
       blazemclogin.language: true
       blazemclogin.lobby: true
+      blazemclogin.debug: true
   blazemclogin.reload:
     description: Reload plugin configuration
     default: op
@@ -81,6 +82,9 @@ permissions:
     default: op
   blazemclogin.lobby:
     description: Configure Auth Lobby and Default Lobby destinations
+    default: op
+  blazemclogin.debug:
+    description: View authentication diagnostics for a player
     default: op
   blazemclogin.bypass.iplimit:
     description: Bypass IP account limits

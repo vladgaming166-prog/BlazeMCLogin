@@ -53,6 +53,7 @@ tasks.register("copyBuildOutput") {
         copyJar("paper-legacy", "BlazeMCLogin-Paper-Legacy.jar", out)
         copyJar("paper-1.21", "BlazeMCLogin-Paper-1.21.x.jar", out)
         copyJar("paper-26", "BlazeMCLogin-Paper-26.x.jar", out)
+        copyJar("paper-26", "BlazeMCLogin-Paper-26.1.2.jar", out)
         copyJar("velocity-bridge", "BlazeMCLogin-Velocity-Bridge.jar", out)
     }
 }

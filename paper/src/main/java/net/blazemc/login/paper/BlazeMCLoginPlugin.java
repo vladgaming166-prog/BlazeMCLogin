@@ -9,6 +9,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.logging.Level;
 import net.blazemc.login.PluginConstants;
 import net.blazemc.login.auth.AuthService;
@@ -25,7 +26,9 @@ import net.blazemc.login.message.MessageCatalog;
 import net.blazemc.login.model.LanguageCode;
 import net.blazemc.login.paper.command.AdminCommand;
 import net.blazemc.login.paper.command.PlayerCommands;
+import net.blazemc.login.paper.listener.FailClosedListener;
 import net.blazemc.login.paper.listener.JoinQuitListener;
+import net.blazemc.login.paper.listener.PreLoginListener;
 import net.blazemc.login.paper.listener.PremiumMessageListener;
 import net.blazemc.login.paper.listener.RestrictionListener;
 import net.blazemc.login.paper.listener.SpawnLocationListener;
@@ -59,6 +62,8 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
     private AuthLobbyService authLobby;
     private AuthPromptService prompts;
     private PlayerCommands playerCommands;
+    private AdminCommand adminCommand;
+    private volatile boolean ready;
 
     @Override
     public void onLoad() {
@@ -74,12 +79,29 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
 
     @Override
     public void onEnable() {
+        getServer().getPluginManager().registerEvents(new FailClosedListener(this), this);
         try {
             saveDefaultConfigs();
             reloadRuntime(false);
+            if (database == null || !database.isOpen() || auth == null) {
+                throw new IllegalStateException("database or auth service is not ready");
+            }
             getServer().getMessenger().registerIncomingPluginChannel(this, PluginConstants.CHANNEL_ID, new PremiumMessageListener(this));
             getServer().getMessenger().registerOutgoingPluginChannel(this, PluginConstants.CHANNEL_ID);
+            getServer().getPluginManager().registerEvents(new PreLoginListener(this), this);
             getServer().getPluginManager().registerEvents(new SpawnLocationListener(this), this);
+            try {
+                Class<?> asyncSpawn = Class.forName("net.blazemc.login.paper.listener.AsyncSpawnLocationListener");
+                Object listener = asyncSpawn.getConstructor(BlazeMCLoginPlugin.class).newInstance(this);
+                if (listener instanceof org.bukkit.event.Listener eventListener) {
+                    getServer().getPluginManager().registerEvents(eventListener, this);
+                    getLogger().info("Registered AsyncPlayerSpawnLocationEvent listener for Paper 26 spawn.");
+                }
+            } catch (ClassNotFoundException ignored) {
+                getLogger().info("Using PlayerSpawnLocationEvent (legacy Paper spawn).");
+            } catch (ReflectiveOperationException ex) {
+                getLogger().warning("Unable to register async spawn listener: " + ex.getMessage());
+            }
             getServer().getPluginManager().registerEvents(new JoinQuitListener(this), this);
             getServer().getPluginManager().registerEvents(new RestrictionListener(this), this);
             this.playerCommands = new PlayerCommands(this);
@@ -87,18 +109,24 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
             bindPlayerCommand("register", playerCommands);
             bindPlayerCommand("logout", playerCommands);
             bindPlayerCommand("changepassword", playerCommands);
-            AdminCommand admin = new AdminCommand(this);
-            bind("bmlogin", admin);
+            this.adminCommand = new AdminCommand(this);
+            bind("bmlogin", adminCommand);
             getServer().getScheduler().runTaskTimer(this, this::tickTimeouts, 20L, 20L);
-            getLogger().info("BlazeMCLogin " + PluginConstants.VERSION + " enabled (" + settings.language().code() + ")");
+            this.ready = true;
+            getLogger().info("BlazeMCLogin " + PluginConstants.VERSION + " build=" + PluginConstants.BUILD_ID
+                    + " enabled language=" + settings.language().code()
+                    + " autoLogin=" + settings.premium().autoLoginEnabled()
+                    + " authLobbyFirst=" + settings.premium().authLobbyFirst()
+                    + " listeners=failclosed,prelogin,spawn,join,restrict channel=" + PluginConstants.CHANNEL_ID);
         } catch (RuntimeException | Error ex) {
-            getLogger().log(Level.SEVERE, "BlazeMCLogin failed to enable", ex);
-            getServer().getPluginManager().disablePlugin(this);
+            this.ready = false;
+            getLogger().log(Level.SEVERE, "BlazeMCLogin failed to enable; connections will be rejected until this is fixed", ex);
         }
     }
 
     @Override
     public void onDisable() {
+        this.ready = false;
         getServer().getMessenger().unregisterIncomingPluginChannel(this);
         getServer().getMessenger().unregisterOutgoingPluginChannel(this);
         if (prompts != null) {
@@ -139,7 +167,15 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
                 settings.security().argonParallelism()
         );
         AccountLimitService limits = new AccountLimitService(accounts, ipHasher);
-        this.auth = new AuthService(accounts, hasher, new PasswordPolicy(settings.security()), limits, sessionService, settings);
+        this.auth = new AuthService(
+                accounts,
+                hasher,
+                new PasswordPolicy(settings.security()),
+                limits,
+                sessionService,
+                settings,
+                new net.blazemc.login.storage.PremiumReservationRepository(database)
+        );
         this.premiumSecret = PremiumVerifier.parseSecret(settings.premium().sharedSecretHex());
         this.premiumVerifier = new PremiumVerifier(Math.max(15, settings.premium().maxMessageAgeSeconds()) * 2000L);
         this.backups = new BackupService(database);
@@ -231,6 +267,27 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
 
     public PlayerCommands playerCommands() {
         return playerCommands;
+    }
+
+    public AdminCommand adminCommand() {
+        return adminCommand;
+    }
+
+    public boolean ready() {
+        return ready && auth != null && database != null && database.isOpen();
+    }
+
+    public void kickReservedImpersonators(String username, UUID owner) {
+        if (username == null || owner == null) {
+            return;
+        }
+        for (org.bukkit.entity.Player online : List.copyOf(getServer().getOnlinePlayers())) {
+            if (online.getName().equalsIgnoreCase(username) && !online.getUniqueId().equals(owner)) {
+                getLogger().info("[auth] kicking reserved-username impersonator name=" + online.getName()
+                        + " paperUuid=" + online.getUniqueId() + " owner=" + owner);
+                online.kick(net.blazemc.login.message.ColorParser.parse(PluginConstants.PREMIUM_USERNAME_KICK));
+            }
+        }
     }
 
     public void debug(String message) {

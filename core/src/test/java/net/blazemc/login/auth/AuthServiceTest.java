@@ -1,6 +1,7 @@
 package net.blazemc.login.auth;
 
 import java.nio.file.Path;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.logging.Logger;
 import net.blazemc.login.config.AccountLimitSettings;
@@ -21,6 +22,7 @@ import net.blazemc.login.security.SecureTokens;
 import net.blazemc.login.session.SessionService;
 import net.blazemc.login.storage.AccountRepository;
 import net.blazemc.login.storage.DatabaseManager;
+import net.blazemc.login.storage.PremiumReservationRepository;
 import net.blazemc.login.storage.SessionRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -61,7 +63,8 @@ class AuthServiceTest {
                 new PasswordPolicy(settings.security()),
                 new AccountLimitService(accounts, ipHasher),
                 new SessionService(new SessionRepository(database), SecureTokens.randomBytes(32)),
-                settings
+                settings,
+                new PremiumReservationRepository(database)
         );
     }
 
@@ -222,13 +225,109 @@ class AuthServiceTest {
         assertThat(accounts.findByUsername("Persisted").orElseThrow().passwordHash()).startsWith("$argon2id$");
     }
 
+    @Test
+    void crackedStartsRestrictedAndAuthenticatesOnlyAfterPassword() {
+        PendingPlayer player = join("NewCracked", "10.8.8.8");
+        assertThat(player.state()).isEqualTo(AuthState.UNREGISTERED);
+        assertThat(player.restricted()).isTrue();
+        assertThat(player.authenticated()).isFalse();
+        assertThat(auth.login(player, "UniquePass9x", now()).outcome()).isEqualTo(AuthOutcome.NOT_REGISTERED);
+        assertThat(auth.register(player, "UniquePass9x", "UniquePass9x", false, now()).outcome()).isEqualTo(AuthOutcome.REGISTERED);
+        assertThat(player.state()).isEqualTo(AuthState.AUTHENTICATED);
+        assertThat(player.restricted()).isFalse();
+    }
+
+    @Test
+    void existingCrackedWrongPasswordStaysRestricted() {
+        joinAndRegister("OldCracked", "10.8.8.9");
+        UUID uuid = UUID.nameUUIDFromBytes("OfflinePlayer:OldCracked".getBytes());
+        auth.sessions().invalidate(uuid);
+        PendingPlayer player = join("OldCracked", "10.8.8.9");
+        assertThat(player.state()).isEqualTo(AuthState.REGISTERED_NOT_AUTHENTICATED);
+        assertThat(auth.login(player, "wrong-password", now()).outcome()).isEqualTo(AuthOutcome.WRONG_PASSWORD);
+        assertThat(player.restricted()).isTrue();
+        assertThat(auth.login(player, "UniquePass9x", now()).outcome()).isEqualTo(AuthOutcome.LOGGED_IN);
+        assertThat(player.authenticated()).isTrue();
+    }
+
+    @Test
+    void unsignedPremiumClaimDoesNotAutoLogin() {
+        PendingPlayer player = join("FakePremium", "10.8.8.10");
+        var forged = PremiumVerificationCodec.create(player.uuid(), "FakePremium", false, "1.1.0");
+        assertThat(auth.applyPremium(player, forged, now()).outcome()).isEqualTo(AuthOutcome.VERIFICATION_FAILED);
+        assertThat(player.authenticated()).isFalse();
+        assertThat(player.restricted()).isTrue();
+        assertThat(auth.reservationByUsername("FakePremium")).isEmpty();
+    }
+
+    @Test
+    void verifiedPremiumReservesUsernameAndBlocksCrackedImpersonator() {
+        PendingPlayer premium = joinSameNameDifferentUuid("NotchLike", "10.8.8.11");
+        auth.handleJoin(premium, false, now());
+        var verification = PremiumVerificationCodec.create(premium.uuid(), "NotchLike", true, "1.1.0");
+        assertThat(auth.applyPremium(premium, verification, now()).outcome()).isEqualTo(AuthOutcome.PREMIUM_AUTO_LOGIN);
+        assertThat(auth.reservationByUsername("notchlike")).isPresent();
+        assertThat(auth.reservationByUsername("NOTCHLIKE").orElseThrow().premiumUuid()).isEqualTo(premium.uuid());
+
+        PendingPlayer cracked = join("NotchLike", "10.8.8.12");
+        Optional<net.blazemc.login.storage.PremiumReservationRecord> reserved = auth.reservationByUsername("NotchLike");
+        assertThat(reserved).isPresent();
+        assertThat(reserved.orElseThrow().premiumUuid()).isNotEqualTo(cracked.uuid());
+        assertThat(auth.register(cracked, "UniquePass9x", "UniquePass9x", false, now()).outcome())
+                .isEqualTo(AuthOutcome.RESERVED_USERNAME);
+        assertThat(cracked.authenticated()).isFalse();
+    }
+
+    @Test
+    void historicalUuidsAreNeverRewritten() {
+        UUID premiumUuid = UUID.fromString("1f48bda5-d011-4abc-a777-6fdbe66647d0");
+        UUID offlineUuid = UUID.fromString("8a90c0c4-135a-3a09-91cf-d7bc5306cad6");
+        PendingPlayer premium = auth.trackJoin(premiumUuid, "KnownPremium", ipHasher.hashRaw("10.1.48.1"), "10.1.48.1", now());
+        auth.handleJoin(premium, false, now());
+        auth.applyPremium(premium, PremiumVerificationCodec.create(premiumUuid, "KnownPremium", true, "1.1.0"), now());
+        PendingPlayer cracked = auth.trackJoin(offlineUuid, "KnownCracked", ipHasher.hashRaw("10.1.48.2"), "10.1.48.2", now());
+        auth.handleJoin(cracked, false, now());
+        auth.register(cracked, "UniquePass9x", "UniquePass9x", false, now());
+        assertThat(auth.accounts().findByUuid(premiumUuid).orElseThrow().uuid()).isEqualTo(premiumUuid);
+        assertThat(auth.accounts().findByUuid(offlineUuid).orElseThrow().uuid()).isEqualTo(offlineUuid);
+        assertThat(auth.accounts().findByUsername("KnownPremium").orElseThrow().uuid()).isEqualTo(premiumUuid);
+        assertThat(auth.accounts().findByUsername("KnownCracked").orElseThrow().uuid()).isEqualTo(offlineUuid);
+    }
+
+    @Test
+    void twentyMinutesUnauthenticatedDoesNotGrantAccess() {
+        PendingPlayer player = join("SlowCracked", "10.8.8.13");
+        assertThat(player.timedOut(now() + 20 * 60 * 1000L, 0)).isFalse();
+        assertThat(player.authenticated()).isFalse();
+        assertThat(player.restricted()).isTrue();
+        assertThat(player.state()).isEqualTo(AuthState.UNREGISTERED);
+    }
+
+    @Test
+    void staleReconnectGetsFreshInitializingSession() {
+        PendingPlayer first = join("ReconnectMe", "10.8.8.14");
+        auth.register(first, "UniquePass9x", "UniquePass9x", false, now());
+        assertThat(first.authenticated()).isTrue();
+        PendingPlayer second = auth.trackJoin(first.uuid(), "ReconnectMe", first.ipHash(), first.normalizedIp(), now());
+        assertThat(second.state()).isEqualTo(AuthState.INITIALIZING);
+        assertThat(second.authenticated()).isFalse();
+        assertThat(second.connectionId()).isNotEqualTo(first.connectionId());
+        auth.handleJoin(second, false, now());
+        assertThat(second.authenticated()).isTrue();
+        assertThat(second.authSource()).isEqualTo(AuthOutcome.SESSION_RESTORED);
+    }
+
     private PendingPlayer join(String name, String ip) {
         UUID uuid = UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes());
-        return auth.trackJoin(uuid, name, ipHasher.hashRaw(ip), net.blazemc.login.ip.IpAddressNormalizer.normalize(ip), now());
+        PendingPlayer player = auth.trackJoin(uuid, name, ipHasher.hashRaw(ip), net.blazemc.login.ip.IpAddressNormalizer.normalize(ip), now());
+        auth.handleJoin(player, false, now());
+        return player;
     }
 
     private PendingPlayer joinSameNameDifferentUuid(String name, String ip) {
-        return auth.trackJoin(UUID.randomUUID(), name, ipHasher.hashRaw(ip), ip, now());
+        PendingPlayer player = auth.trackJoin(UUID.randomUUID(), name, ipHasher.hashRaw(ip), ip, now());
+        auth.handleJoin(player, false, now());
+        return player;
     }
 
     private void joinAndRegister(String name, String ip) {

@@ -30,12 +30,23 @@ sourceSets {
         ))
         resources.setSrcDirs(listOf(rootProject.file("paper/src/main/resources")))
     }
+    test {
+        java.setSrcDirs(listOf(
+            rootProject.file("paper/src/test/java"),
+            project.projectDir.resolve("src/test/java")
+        ))
+        resources.setSrcDirs(listOf(rootProject.file("paper/src/test/resources")))
+    }
 }
 
 dependencies {
     compileOnly("io.papermc.paper:paper-api:$paperApi")
     compileOnly("net.kyori:adventure-api:4.25.0")
     implementation(project(":core"))
+    testImplementation("io.papermc.paper:paper-api:$paperApi")
+    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+    testImplementation(project(":core"))
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 tasks.processResources {

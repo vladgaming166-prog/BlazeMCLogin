@@ -20,3 +20,6 @@ login-restrictions:
     - /l
     - /reg
     - /log
+    - /bml
+    - /bmlogin
+    - /blazemclogin
