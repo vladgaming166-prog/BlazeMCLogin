@@ -82,6 +82,7 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
     public void onEnable() {
         this.readiness = new PluginReadiness();
         getServer().getPluginManager().registerEvents(new FailClosedListener(this), this);
+        Throwable initFailure = null;
         try {
             getLogger().info("Core initialization started");
             saveDefaultConfigs();
@@ -105,6 +106,7 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
                     + " " + readiness.diagnostic()
                     + " channel=" + PluginConstants.CHANNEL_ID);
         } catch (RuntimeException | Error ex) {
+            initFailure = ex;
             if (!readiness.mandatoryReady()) {
                 if (readiness.status(PluginReadiness.Component.CORE) != PluginReadiness.Status.READY) {
                     readiness.markFailed(PluginReadiness.Component.CORE, ex.getMessage());
@@ -121,11 +123,14 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
                     + " original=" + net.blazemc.login.storage.JdbcExceptionFormatter.format(ex), ex);
         } finally {
             readiness.finishInitialization();
+            writeInitReport(initFailure);
             if (readiness.mandatoryReady()) {
                 getLogger().info("Authentication READY");
             } else {
                 getLogger().severe("Authentication NOT READY " + readiness.diagnostic()
-                        + " cracked and premium connections will be rejected until DATABASE and AUTH are ready");
+                        + " reason=" + readiness.failClosedRejectReason()
+                        + " cracked and premium connections will be rejected until DATABASE and AUTH are ready"
+                        + " see plugins/BlazeMCLogin/last-init.log");
             }
         }
     }
@@ -428,6 +433,59 @@ public final class BlazeMCLoginPlugin extends JavaPlugin {
             if (pending != null && pending.timedOut(now, timeout)) {
                 player.kick(messages.component("kick.timeout", Map.of()));
             }
+        }
+    }
+
+    private void writeInitReport(Throwable initFailure) {
+        try {
+            Path file = getDataFolder().toPath().resolve("last-init.log");
+            StringBuilder report = new StringBuilder();
+            report.append("BlazeMCLogin init report\n");
+            report.append("version=").append(PluginConstants.VERSION)
+                    .append(" build=").append(PluginConstants.BUILD_ID).append('\n');
+            report.append("java=").append(System.getProperty("java.version"))
+                    .append(" javaHome=").append(System.getProperty("java.home")).append('\n');
+            report.append("os=").append(System.getProperty("os.name"))
+                    .append(" ").append(System.getProperty("os.arch")).append('\n');
+            report.append("dataFolder=").append(getDataFolder().getAbsolutePath()).append('\n');
+            report.append("readiness=").append(readiness == null ? "null" : readiness.diagnostic()).append('\n');
+            report.append("rejectReason=").append(readiness == null ? "null" : readiness.failClosedRejectReason()).append('\n');
+            if (settings != null) {
+                report.append("databaseType=").append(settings.database().type()).append('\n');
+                report.append("sqliteFileConfig=").append(settings.database().sqliteFile()).append('\n');
+                report.append("mysqlHost=").append(settings.database().mysqlHost())
+                        .append(" port=").append(settings.database().mysqlPort())
+                        .append(" database=").append(settings.database().mysqlDatabase())
+                        .append(" ssl=").append(settings.database().mysqlSsl())
+                        .append(" username=").append(settings.database().mysqlUsername())
+                        .append(" password=(redacted)\n");
+            } else {
+                report.append("settings=null\n");
+            }
+            if (database != null) {
+                report.append("databaseOpen=").append(database.isOpen()).append('\n');
+                report.append("loadedDriver=").append(database.loadedDriverClass()).append('\n');
+                if (database.sqliteFile() != null) {
+                    Path sqlite = database.sqliteFile();
+                    report.append("sqlitePath=").append(sqlite.toAbsolutePath()).append('\n');
+                    report.append("sqliteExists=").append(Files.isRegularFile(sqlite)).append('\n');
+                    report.append("sqliteWritable=").append(Files.isRegularFile(sqlite) && Files.isWritable(sqlite)).append('\n');
+                    Path parent = sqlite.getParent();
+                    report.append("sqliteParentExists=").append(parent != null && Files.isDirectory(parent)).append('\n');
+                }
+            } else {
+                report.append("database=null\n");
+            }
+            report.append("auth=").append(auth == null ? "null" : "present").append('\n');
+            report.append("premiumBridge=").append(readiness == null ? "null"
+                    : readiness.status(PluginReadiness.Component.PREMIUM_BRIDGE)).append('\n');
+            if (initFailure != null) {
+                report.append("initFailure=").append(net.blazemc.login.storage.JdbcExceptionFormatter.format(initFailure)).append('\n');
+            }
+            Files.writeString(file, report.toString(), StandardCharsets.UTF_8);
+            getLogger().info("[auth] wrote " + file.toAbsolutePath());
+        } catch (IOException ex) {
+            getLogger().log(Level.WARNING, "Unable to write last-init.log", ex);
         }
     }
 

@@ -54,12 +54,32 @@ class PluginReadinessTest {
     }
 
     @Test
-    void startingDatabaseIsNotReportedAsUnavailable() {
+    void startingDatabaseAfterFinishIsDatabaseUnavailable() {
         PluginReadiness readiness = new PluginReadiness();
         readiness.markReady(PluginReadiness.Component.CORE);
         assertThat(readiness.failClosedRejectReason()).isEqualTo("startup-timeout");
         readiness.finishInitialization();
-        assertThat(readiness.failClosedRejectReason()).isEqualTo("plugin-not-ready");
+        assertThat(readiness.failClosedRejectReason()).isEqualTo("database-unavailable");
+    }
+
+    @Test
+    void coreFailureIsNotLabeledDatabaseUnavailable() {
+        PluginReadiness readiness = new PluginReadiness();
+        readiness.markFailed(PluginReadiness.Component.CORE, "bad yaml");
+        readiness.finishInitialization();
+        assertThat(readiness.failClosedRejectReason()).isEqualTo("core-failed");
+        assertThat(readiness.mandatoryReady()).isFalse();
+    }
+
+    @Test
+    void authFailureWithReadyDatabaseIsAuthFailed() {
+        PluginReadiness readiness = new PluginReadiness();
+        readiness.markReady(PluginReadiness.Component.CORE);
+        readiness.markReady(PluginReadiness.Component.DATABASE);
+        readiness.markFailed(PluginReadiness.Component.AUTH, "ip hmac too short");
+        readiness.finishInitialization();
+        assertThat(readiness.failClosedRejectReason()).isEqualTo("auth-failed");
+        assertThat(readiness.mandatoryReady()).isFalse();
     }
 
     @Test

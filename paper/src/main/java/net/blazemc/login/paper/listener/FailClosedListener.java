@@ -45,6 +45,7 @@ public final class FailClosedListener implements Listener {
         String reason = rejectReason(readiness);
         plugin.getLogger().severe("[auth] fail-closed prelogin name=" + event.getName()
                 + " reason=" + reason
+                + " kick=" + kickKind(readiness)
                 + " " + (readiness == null ? "readiness=null" : readiness.diagnostic())
                 + (readiness == null || readiness.failedDetail() == null || readiness.failedDetail().isBlank()
                 ? "" : " detail=" + readiness.failedDetail()));
@@ -57,6 +58,13 @@ public final class FailClosedListener implements Listener {
         if (readiness != null && readiness.mandatoryReady()) {
             return;
         }
+        String reason = rejectReason(readiness);
+        plugin.getLogger().severe("[auth] fail-closed join name=" + event.getPlayer().getName()
+                + " reason=" + reason
+                + " kick=" + kickKind(readiness)
+                + " " + (readiness == null ? "readiness=null" : readiness.diagnostic())
+                + (readiness == null || readiness.failedDetail() == null || readiness.failedDetail().isBlank()
+                ? "" : " detail=" + readiness.failedDetail()));
         event.getPlayer().kick(ColorParser.parse(kickMessage(readiness)));
     }
 
@@ -68,16 +76,27 @@ public final class FailClosedListener implements Listener {
     }
 
     private static String kickMessage(PluginReadiness readiness) {
-        if (readiness == null) {
-            return UNAVAILABLE;
-        }
-        String reason = readiness.failClosedRejectReason();
-        if ("database-unavailable".equals(reason)) {
+        String kind = kickKind(readiness);
+        if ("database".equals(kind)) {
             return DATABASE;
         }
-        if ("startup-timeout".equals(reason)) {
+        if ("starting".equals(kind)) {
             return STARTING;
         }
         return UNAVAILABLE;
+    }
+
+    static String kickKind(PluginReadiness readiness) {
+        if (readiness == null) {
+            return "unavailable";
+        }
+        String reason = readiness.failClosedRejectReason();
+        if ("database-unavailable".equals(reason)) {
+            return "database";
+        }
+        if ("startup-timeout".equals(reason)) {
+            return "starting";
+        }
+        return "unavailable";
     }
 }
